@@ -1,0 +1,14 @@
+// -----------------------------------------------------------------------
+// INSTRUCTIONS
+// 1. Copy this file to: MasterCode.local.cs  (same directory)
+// 2. Replace CHANGE_ME with your secret code (min 4 characters)
+// 3. Build locally — the code is compiled into the binary
+// 4. Distribute your build to devices
+// 5. NEVER commit MasterCode.local.cs — it is in .gitignore
+// -----------------------------------------------------------------------
+namespace ParentalControl.Admin;
+
+public static partial class MasterCode
+{
+    static partial void GetValue(ref string? value) => value = "CHANGE_ME";
+}
