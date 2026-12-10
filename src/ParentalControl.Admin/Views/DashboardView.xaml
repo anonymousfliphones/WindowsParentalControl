@@ -51,7 +51,7 @@
                                                HorizontalAlignment="Center"
                                                TextWrapping="Wrap"
                                                TextAlignment="Center" Margin="0,4,0,0" />
-                                    <TextBlock Text="{Binding ScheduleSummary}"
+                                    <TextBlock Text="{Binding LockoutSummary}"
                                                FontSize="12" Opacity="0.7"
                                                HorizontalAlignment="Center" Margin="0,2,0,0" />
                                 </StackPanel>

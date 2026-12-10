@@ -18,10 +18,10 @@ public partial class UserDetailViewModel : ObservableObject
     private int _dailyMinutes = 120;
 
     [ObservableProperty]
-    private string _scheduleStart = "08:00";
+    private string _lockoutStart = "01:00";
 
     [ObservableProperty]
-    private string _scheduleEnd = "22:00";
+    private string _lockoutEnd = "09:00";
 
     [ObservableProperty]
     private int _editableUsageMinutes;
@@ -89,17 +89,17 @@ public partial class UserDetailViewModel : ObservableObject
     [RelayCommand]
     private void SetLimits()
     {
-        if (!TimeOnly.TryParse(ScheduleStart, out var start) ||
-            !TimeOnly.TryParse(ScheduleEnd, out var end))
+        if (!TimeOnly.TryParse(LockoutStart, out var start) ||
+            !TimeOnly.TryParse(LockoutEnd, out var end))
         {
-            MessageBox.Show("Invalid time format. Use HH:mm (e.g., 08:00).", "Validation Error",
+            MessageBox.Show("Invalid time format. Use HH:mm (e.g., 01:00).", "Validation Error",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        if (start >= end)
+        if (start == end)
         {
-            MessageBox.Show("Schedule start must be before schedule end.", "Validation Error",
+            MessageBox.Show("Lockout start and end cannot be the same time.", "Validation Error",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -140,8 +140,8 @@ public partial class UserDetailViewModel : ObservableObject
         User.RefreshLimits();
 
         DailyMinutes = 120;
-        ScheduleStart = "08:00";
-        ScheduleEnd = "22:00";
+        LockoutStart = "01:00";
+        LockoutEnd = "09:00";
     }
 
     private void LoadLimitFields()
@@ -149,14 +149,14 @@ public partial class UserDetailViewModel : ObservableObject
         if (User.DailyMinutes.HasValue)
         {
             DailyMinutes = User.DailyMinutes.Value;
-            ScheduleStart = User.ScheduleStart ?? "08:00";
-            ScheduleEnd = User.ScheduleEnd ?? "22:00";
+            LockoutStart = User.LockoutStart ?? "01:00";
+            LockoutEnd = User.LockoutEnd ?? "09:00";
         }
         else
         {
             DailyMinutes = 120;
-            ScheduleStart = "08:00";
-            ScheduleEnd = "22:00";
+            LockoutStart = "01:00";
+            LockoutEnd = "09:00";
         }
     }
 }

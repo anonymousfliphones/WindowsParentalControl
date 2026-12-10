@@ -77,15 +77,25 @@ public sealed class UsageMonitorWorker : BackgroundService
                 continue;
             }
 
-            if (now < limit.ScheduleStart || now >= limit.ScheduleEnd)
+            if (IsInLockout(limit.ScheduleStart, limit.ScheduleEnd, now))
             {
-                _logger.Information("Outside allowed schedule for {Username} (allowed {Start}-{End})",
+                _logger.Information("Lockout window active for {Username} (locked {Start}-{End})",
                     session.Username, limit.ScheduleStart, limit.ScheduleEnd);
                 SessionManager.ForceLogoff(sessionId);
-                EventRepository.LogEvent(session.UserSid, EventType.FORCED_LOGOUT, "Outside allowed schedule");
+                EventRepository.LogEvent(session.UserSid, EventType.FORCED_LOGOUT, "Lockout window active");
                 _sessionTracker.RemoveSession(sessionId);
             }
         }
+    }
+
+    // Returns true if 'now' falls inside the lockout window [lockoutStart, lockoutEnd).
+    // Handles overnight windows where lockoutEnd < lockoutStart (e.g. 22:00-07:00).
+    private static bool IsInLockout(TimeOnly lockoutStart, TimeOnly lockoutEnd, TimeOnly now)
+    {
+        if (lockoutStart <= lockoutEnd)
+            return now >= lockoutStart && now < lockoutEnd;
+        // Overnight: locked from lockoutStart through midnight to lockoutEnd
+        return now >= lockoutStart || now < lockoutEnd;
     }
 
     private void RunCleanupIfNeeded()
