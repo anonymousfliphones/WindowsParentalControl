@@ -31,3 +31,6 @@ appsettings.Development.json
 # Installer build output
 publish/
 installer/Output/
+
+# Local master code — contains your secret, never commit this
+*.local.cs
