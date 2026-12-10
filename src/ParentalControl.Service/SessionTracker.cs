@@ -70,10 +70,10 @@ public sealed class SessionTracker
         if (limit is not null)
         {
             var now = TimeOnly.FromDateTime(DateTime.Now);
-            if (now < limit.ScheduleStart || now >= limit.ScheduleEnd)
+            if (IsInLockout(limit.ScheduleStart, limit.ScheduleEnd, now))
             {
-                _logger.Information("Login denied (outside schedule): {Username}", username);
-                EventRepository.LogEvent(sid, EventType.LOGIN_DENIED, "Outside allowed schedule");
+                _logger.Information("Login denied (lockout window): {Username}", username);
+                EventRepository.LogEvent(sid, EventType.LOGIN_DENIED, "Lockout window active");
                 SessionManager.ForceLogoff(sessionId);
                 return;
             }
@@ -214,5 +214,15 @@ public sealed class SessionTracker
 
         var today = DateOnly.FromDateTime(now);
         UsageRepository.AddMinutes(user.Id, today, elapsed);
+    }
+
+    // Returns true if 'now' falls inside the lockout window [lockoutStart, lockoutEnd).
+    // Handles overnight windows where lockoutEnd < lockoutStart (e.g. 22:00-07:00).
+    private static bool IsInLockout(TimeOnly lockoutStart, TimeOnly lockoutEnd, TimeOnly now)
+    {
+        if (lockoutStart <= lockoutEnd)
+            return now >= lockoutStart && now < lockoutEnd;
+        // Overnight: locked from lockoutStart through midnight to lockoutEnd
+        return now >= lockoutStart || now < lockoutEnd;
     }
 }

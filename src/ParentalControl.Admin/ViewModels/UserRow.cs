@@ -28,12 +28,12 @@ public partial class UserRow : ObservableObject
     private int? _dailyMinutes;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ScheduleSummary))]
-    private string? _scheduleStart;
+    [NotifyPropertyChangedFor(nameof(LockoutSummary))]
+    private string? _lockoutStart;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ScheduleSummary))]
-    private string? _scheduleEnd;
+    [NotifyPropertyChangedFor(nameof(LockoutSummary))]
+    private string? _lockoutEnd;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LimitSummary))]
@@ -50,13 +50,13 @@ public partial class UserRow : ObservableObject
         }
     }
 
-    public string ScheduleSummary
+    public string LockoutSummary
     {
         get
         {
-            if (ScheduleStart is not null && ScheduleEnd is not null)
-                return $"{ScheduleStart} - {ScheduleEnd}";
-            return "No schedule";
+            if (LockoutStart is not null && LockoutEnd is not null)
+                return $"Locked: {LockoutStart} - {LockoutEnd}";
+            return "No lockout";
         }
     }
 
@@ -95,8 +95,8 @@ public partial class UserRow : ObservableObject
         if (limit is not null)
         {
             row.DailyMinutes = limit.DailyMinutes;
-            row.ScheduleStart = limit.ScheduleStart.ToString("HH:mm");
-            row.ScheduleEnd = limit.ScheduleEnd.ToString("HH:mm");
+            row.LockoutStart = limit.ScheduleStart.ToString("h:mm tt");
+            row.LockoutEnd = limit.ScheduleEnd.ToString("h:mm tt");
         }
 
         var today = DateOnly.FromDateTime(DateTime.Now);
@@ -115,14 +115,14 @@ public partial class UserRow : ObservableObject
         if (limit is not null)
         {
             DailyMinutes = limit.DailyMinutes;
-            ScheduleStart = limit.ScheduleStart.ToString("HH:mm");
-            ScheduleEnd = limit.ScheduleEnd.ToString("HH:mm");
+            LockoutStart = limit.ScheduleStart.ToString("h:mm tt");
+            LockoutEnd = limit.ScheduleEnd.ToString("h:mm tt");
         }
         else
         {
             DailyMinutes = null;
-            ScheduleStart = null;
-            ScheduleEnd = null;
+            LockoutStart = null;
+            LockoutEnd = null;
         }
     }
 
