@@ -95,8 +95,8 @@ public partial class UserRow : ObservableObject
         if (limit is not null)
         {
             row.DailyMinutes = limit.DailyMinutes;
-            row.LockoutStart = limit.ScheduleStart.ToString("HH:mm");
-            row.LockoutEnd = limit.ScheduleEnd.ToString("HH:mm");
+            row.LockoutStart = limit.ScheduleStart.ToString("h:mm tt");
+            row.LockoutEnd = limit.ScheduleEnd.ToString("h:mm tt");
         }
 
         var today = DateOnly.FromDateTime(DateTime.Now);
@@ -115,8 +115,8 @@ public partial class UserRow : ObservableObject
         if (limit is not null)
         {
             DailyMinutes = limit.DailyMinutes;
-            LockoutStart = limit.ScheduleStart.ToString("HH:mm");
-            LockoutEnd = limit.ScheduleEnd.ToString("HH:mm");
+            LockoutStart = limit.ScheduleStart.ToString("h:mm tt");
+            LockoutEnd = limit.ScheduleEnd.ToString("h:mm tt");
         }
         else
         {

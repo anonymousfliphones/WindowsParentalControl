@@ -130,13 +130,13 @@
                                      Style="{StaticResource MaterialDesignOutlinedTextBox}" />
 
                             <TextBox Grid.Column="2"
-                                     md:HintAssist.Hint="Lockout Start (HH:mm)"
+                                     md:HintAssist.Hint="Lockout Start (e.g. 1:00 AM)"
                                      md:HintAssist.IsFloating="True"
                                      Text="{Binding LockoutStart, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource MaterialDesignOutlinedTextBox}" />
 
                             <TextBox Grid.Column="4"
-                                     md:HintAssist.Hint="Lockout End (HH:mm)"
+                                     md:HintAssist.Hint="Lockout End (e.g. 9:00 AM)"
                                      md:HintAssist.IsFloating="True"
                                      Text="{Binding LockoutEnd, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource MaterialDesignOutlinedTextBox}" />

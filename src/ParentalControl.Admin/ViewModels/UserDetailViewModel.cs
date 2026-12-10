@@ -18,10 +18,10 @@ public partial class UserDetailViewModel : ObservableObject
     private int _dailyMinutes = 120;
 
     [ObservableProperty]
-    private string _lockoutStart = "01:00";
+    private string _lockoutStart = "1:00 AM";
 
     [ObservableProperty]
-    private string _lockoutEnd = "09:00";
+    private string _lockoutEnd = "9:00 AM";
 
     [ObservableProperty]
     private int _editableUsageMinutes;
@@ -92,7 +92,7 @@ public partial class UserDetailViewModel : ObservableObject
         if (!TimeOnly.TryParse(LockoutStart, out var start) ||
             !TimeOnly.TryParse(LockoutEnd, out var end))
         {
-            MessageBox.Show("Invalid time format. Use HH:mm (e.g., 01:00).", "Validation Error",
+            MessageBox.Show("Invalid time format. Use h:mm AM/PM (e.g., 1:00 AM).", "Validation Error",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -140,8 +140,8 @@ public partial class UserDetailViewModel : ObservableObject
         User.RefreshLimits();
 
         DailyMinutes = 120;
-        LockoutStart = "01:00";
-        LockoutEnd = "09:00";
+        LockoutStart = "1:00 AM";
+        LockoutEnd = "9:00 AM";
     }
 
     private void LoadLimitFields()
@@ -149,14 +149,14 @@ public partial class UserDetailViewModel : ObservableObject
         if (User.DailyMinutes.HasValue)
         {
             DailyMinutes = User.DailyMinutes.Value;
-            LockoutStart = User.LockoutStart ?? "01:00";
-            LockoutEnd = User.LockoutEnd ?? "09:00";
+            LockoutStart = User.LockoutStart ?? "1:00 AM";
+            LockoutEnd = User.LockoutEnd ?? "9:00 AM";
         }
         else
         {
             DailyMinutes = 120;
-            LockoutStart = "01:00";
-            LockoutEnd = "09:00";
+            LockoutStart = "1:00 AM";
+            LockoutEnd = "9:00 AM";
         }
     }
 }
