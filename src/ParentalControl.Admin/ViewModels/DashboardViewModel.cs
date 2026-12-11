@@ -4,7 +4,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ParentalControl.Admin.Services;
 using ParentalControl.Core.Data;
-using ParentalControl.Core.Models;
 
 namespace ParentalControl.Admin.ViewModels;
 
@@ -12,14 +11,8 @@ public partial class DashboardViewModel : ObservableObject
 {
     private readonly Action<UserRow> _navigateToDetail;
 
-    [ObservableProperty]
-    private ObservableCollection<UserRow> _standardUsers = [];
-
-    [ObservableProperty]
-    private ObservableCollection<UserRow> _adminUsers = [];
-
-    [ObservableProperty]
-    private ObservableCollection<EventRecord> _eventRecords = [];
+    [ObservableProperty] private ObservableCollection<UserRow> _standardUsers = [];
+    [ObservableProperty] private ObservableCollection<UserRow> _adminUsers = [];
 
     public Dictionary<string, string> SidToUsername { get; private set; } = new();
 
@@ -28,11 +21,7 @@ public partial class DashboardViewModel : ObservableObject
         _navigateToDetail = navigateToDetail;
     }
 
-    public void LoadAll()
-    {
-        RefreshUsers();
-        RefreshEvents();
-    }
+    public void LoadAll() => RefreshUsers();
 
     [RelayCommand]
     private void RefreshUsers()
@@ -48,7 +37,6 @@ public partial class DashboardViewModel : ObservableObject
                 UserRepository.Upsert(sid, username, existing?.IsRestricted ?? false);
             }
 
-            // Remove users who have been promoted to admin from the DB
             foreach (var (sid, username, isAdmin) in systemUsers)
             {
                 if (!isAdmin) continue;
@@ -64,7 +52,6 @@ public partial class DashboardViewModel : ObservableObject
 
             StandardUsers = new ObservableCollection<UserRow>(standard);
             AdminUsers = new ObservableCollection<UserRow>(admins);
-
             SidToUsername = standard.Concat(admins).ToDictionary(u => u.Sid, u => u.Username);
         }
         catch (Exception ex)
@@ -75,19 +62,5 @@ public partial class DashboardViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void RefreshEvents()
-    {
-        var events = EventRepository.GetEvents();
-        foreach (var evt in events)
-        {
-            evt.Username = SidToUsername.TryGetValue(evt.UserSid, out var name) ? name : evt.UserSid;
-        }
-        EventRecords = new ObservableCollection<EventRecord>(events);
-    }
-
-    [RelayCommand]
-    private void NavigateToUser(UserRow user)
-    {
-        _navigateToDetail(user);
-    }
+    private void NavigateToUser(UserRow user) => _navigateToDetail(user);
 }

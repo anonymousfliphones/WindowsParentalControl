@@ -102,38 +102,6 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- ═══ Events ═══ -->
-            <md:ColorZone Mode="PrimaryMid" Padding="8,6" CornerRadius="4" Margin="0,0,0,8">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right"
-                            Style="{StaticResource MaterialDesignIconForegroundButton}"
-                            Command="{Binding RefreshEventsCommand}"
-                            ToolTip="Refresh events" Width="28" Height="28">
-                        <md:PackIcon Kind="Refresh" Width="18" Height="18" />
-                    </Button>
-                    <TextBlock Text="Recent Events"
-                               FontSize="14" FontWeight="DemiBold"
-                               Foreground="{DynamicResource MaterialDesign.Brush.Primary.Foreground}"
-                               VerticalAlignment="Center" />
-                </DockPanel>
-            </md:ColorZone>
-
-            <DataGrid ItemsSource="{Binding EventRecords}"
-                      AutoGenerateColumns="False"
-                      IsReadOnly="True"
-                      CanUserAddRows="False"
-                      MaxHeight="400"
-                      Margin="0,0,0,16"
-                      PreviewMouseWheel="DataGrid_PreviewMouseWheel">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Timestamp" Binding="{Binding Timestamp, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" Width="170" />
-                    <DataGridTextColumn Header="Username" Binding="{Binding Username}" Width="130" />
-                    <DataGridTextColumn Header="User SID" Binding="{Binding UserSid}" Width="280" />
-                    <DataGridTextColumn Header="Event Type" Binding="{Binding EventType}" Width="120" />
-                    <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="*" />
-                </DataGrid.Columns>
-            </DataGrid>
-
         </StackPanel>
     </ScrollViewer>
 </UserControl>

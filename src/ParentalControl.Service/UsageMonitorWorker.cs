@@ -1,18 +1,25 @@
 using ParentalControl.Core.Data;
 using ParentalControl.Core.Models;
 using ParentalControl.Core.Platform;
+
 namespace ParentalControl.Service;
 
 public sealed class UsageMonitorWorker : BackgroundService
 {
+    private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(5);
+    private const int FirstGraceSeconds = 120;
+    // Shorter countdown after a lock, so unlocking again doesn't earn another 2 free minutes.
+    private const int RepeatGraceSeconds = 30;
+
     private readonly SessionTracker _sessionTracker;
+    private readonly EnforcementState _state;
     private readonly Serilog.ILogger _logger;
-    private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(60);
     private DateOnly _lastCleanupDate = DateOnly.MinValue;
 
-    public UsageMonitorWorker(SessionTracker sessionTracker, Serilog.ILogger logger)
+    public UsageMonitorWorker(SessionTracker sessionTracker, EnforcementState state, Serilog.ILogger logger)
     {
         _sessionTracker = sessionTracker;
+        _state = state;
         _logger = logger;
     }
 
@@ -20,101 +27,89 @@ public sealed class UsageMonitorWorker : BackgroundService
     {
         _logger.Information("Usage monitor worker started");
 
-        try
-        {
-            ProcessTick();
-            RunCleanupIfNeeded();
-        }
-        catch (Exception ex)
-        {
-            _logger.Error(ex, "Error during initial usage monitor tick");
-        }
-
         while (!stoppingToken.IsCancellationRequested)
         {
-            await Task.Delay(TickInterval, stoppingToken);
-
-            if (!_sessionTracker.IsAwake)
-                continue;
-
-            try
+            if (_sessionTracker.IsAwake)
             {
-                ProcessTick();
-                RunCleanupIfNeeded();
+                try { ProcessTick(); }
+                catch (Exception ex) { _logger.Error(ex, "Error during tick"); }
             }
-            catch (Exception ex)
-            {
-                _logger.Error(ex, "Error during usage monitor tick");
-            }
+            await _state.WaitForCheckAsync(TickInterval, stoppingToken);
         }
     }
 
     private void ProcessTick()
     {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        if (today > _lastCleanupDate)
+        {
+            UsageRepository.DeleteBefore(today);
+            _lastCleanupDate = today;
+        }
+
         _sessionTracker.TickAllSessions();
 
-        var today = DateOnly.FromDateTime(DateTime.Now);
         var now = TimeOnly.FromDateTime(DateTime.Now);
 
-        foreach (var (sessionId, session) in _sessionTracker.ActiveSessions)
+        foreach (var (sessionId, session) in _sessionTracker.ActiveSessions.ToArray())
         {
+            if (session.Paused) continue;
+
             var user = UserRepository.GetBySid(session.UserSid);
-            if (user is null || !user.IsRestricted) continue;
+            var reason = user is { IsRestricted: true } ? GetReason(user.Id, today, now) : null;
 
-            var limit = LimitRepository.GetByUserId(user.Id);
-            if (limit is null) continue;
-
-            var usage = UsageRepository.GetUsage(user.Id, today);
-            if (usage is not null && usage.MinutesUsed >= limit.DailyMinutes)
+            if (reason is null)
             {
-                _logger.Information("Daily limit reached for {Username} ({MinutesUsed}/{DailyMinutes} min)",
-                    session.Username, usage.MinutesUsed, limit.DailyMinutes);
-                EventRepository.LogEvent(session.UserSid, EventType.LIMIT_REACHED,
-                    $"Used {usage.MinutesUsed} of {limit.DailyMinutes} minutes");
-                SessionManager.ForceLogoff(sessionId);
-                EventRepository.LogEvent(session.UserSid, EventType.FORCED_LOGOUT, "Daily limit reached");
-                _sessionTracker.RemoveSession(sessionId);
+                _state.ClearPrompt(sessionId);
+                _state.ClearLocked(session.UserSid);
                 continue;
             }
 
-            if (IsInLockout(limit.ScheduleStart, limit.ScheduleEnd, now))
+            if (_state.HasGrant(session.UserSid))
             {
-                _logger.Information("Lockout window active for {Username} (locked {Start}-{End})",
-                    session.Username, limit.ScheduleStart, limit.ScheduleEnd);
-                SessionManager.ForceLogoff(sessionId);
-                EventRepository.LogEvent(session.UserSid, EventType.FORCED_LOGOUT, "Lockout window active");
-                _sessionTracker.RemoveSession(sessionId);
+                _state.ClearPrompt(sessionId);
+                continue;
+            }
+
+            var prompt = _state.GetPrompt(sessionId);
+            if (prompt is null)
+            {
+                // After a lock, the next prompt covers the whole screen.
+                var lockedBefore = _state.WasLockedBefore(session.UserSid);
+                var grace = lockedBefore ? RepeatGraceSeconds : FirstGraceSeconds;
+                prompt = _state.StartPrompt(sessionId, grace, fullscreen: lockedBefore);
+                prompt.ProcessId = UserSessionLauncher.LaunchPrompt(sessionId, reason, grace, prompt.Fullscreen, _logger);
+                continue;
+            }
+
+            var remainingMs = EnforcementState.RemainingMs(prompt);
+            if (remainingMs <= 0)
+            {
+                _logger.Information("No extra time given for {Username} - locking session", session.Username);
+                _state.ClearPrompt(sessionId);
+                _state.MarkLocked(session.UserSid);
+                SessionManager.LockSession(sessionId);
+                _sessionTracker.OnSessionPaused(sessionId);
+            }
+            else if (!EnforcementState.IsPromptRunning(prompt.ProcessId))
+            {
+                // Prompt was closed or killed; show it again with the time that's left.
+                var seconds = (int)Math.Ceiling(remainingMs / 1000.0);
+                prompt.ProcessId = UserSessionLauncher.LaunchPrompt(sessionId, reason, seconds, prompt.Fullscreen, _logger);
             }
         }
     }
 
-    // Returns true if 'now' falls inside the lockout window [lockoutStart, lockoutEnd).
-    // Handles overnight windows where lockoutEnd < lockoutStart (e.g. 22:00-07:00).
-    private static bool IsInLockout(TimeOnly lockoutStart, TimeOnly lockoutEnd, TimeOnly now)
+    private static string? GetReason(int userId, DateOnly today, TimeOnly now)
     {
-        if (lockoutStart <= lockoutEnd)
-            return now >= lockoutStart && now < lockoutEnd;
-        // Overnight: locked from lockoutStart through midnight to lockoutEnd
-        return now >= lockoutStart || now < lockoutEnd;
-    }
+        var limit = LimitRepository.GetByUserId(userId);
+        if (limit is not null && UsageRepository.GetMinutes(userId, today) >= limit.DailyMinutes)
+            return "You've used all of today's computer time.";
 
-    private void RunCleanupIfNeeded()
-    {
-        var today = DateOnly.FromDateTime(DateTime.Now);
-        if (today <= _lastCleanupDate) return;
+        LockoutWindow? window = LockoutWindowRepository.GetByUserId(userId).FirstOrDefault(w => w.Contains(now));
+        if (window is null) return null;
 
-        _lastCleanupDate = today;
-
-        var eventsCutoff = DateTime.Now.AddDays(-DatabaseManager.RetentionDays);
-        var usageCutoff = today.AddDays(-DatabaseManager.RetentionDays);
-
-        var eventsDeleted = EventRepository.DeleteOlderThan(eventsCutoff);
-        var usageDeleted = UsageRepository.DeleteOlderThan(usageCutoff);
-
-        if (eventsDeleted > 0 || usageDeleted > 0)
-        {
-            _logger.Information("Database cleanup: deleted {EventsDeleted} events and {UsageDeleted} usage records older than {Days} days",
-                eventsDeleted, usageDeleted, DatabaseManager.RetentionDays);
-        }
+        var label = string.IsNullOrWhiteSpace(window.Label) ? "" : $" ({window.Label})";
+        return $"The computer is locked from {window.WindowStart:h:mm tt} to {window.WindowEnd:h:mm tt}{label}.";
     }
 }

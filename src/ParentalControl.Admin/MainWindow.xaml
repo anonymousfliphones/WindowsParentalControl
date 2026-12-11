@@ -24,6 +24,20 @@
     <DockPanel>
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal"
                     HorizontalAlignment="Right" Margin="8,3,16,1">
+            <Button x:Name="SettingsButton" Click="Settings_Click"
+                    Style="{StaticResource MaterialDesignIconForegroundButton}"
+                    Width="30" Height="30" Margin="0,0,12,0" ToolTip="Settings">
+                <md:PackIcon Kind="Cog" Width="20" Height="20" />
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Change admin password" Click="ChangePassword_Click">
+                            <MenuItem.Icon>
+                                <md:PackIcon Kind="KeyChange" />
+                            </MenuItem.Icon>
+                        </MenuItem>
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
             <TextBlock Text="{Binding ServiceStatusText}"
                        Foreground="{Binding ServiceStatusColor}"
                        FontSize="11"

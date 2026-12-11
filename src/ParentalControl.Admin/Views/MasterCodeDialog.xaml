@@ -11,13 +11,13 @@
         <md:PackIcon Kind="ShieldLock" Width="52" Height="52"
                      HorizontalAlignment="Center" Margin="0,0,0,16"
                      Foreground="{DynamicResource MaterialDesign.Brush.Primary}" />
-        <TextBlock Text="Enter the master code to open Parental Control."
-                   FontSize="14" HorizontalAlignment="Center" Margin="0,0,0,24"
+        <TextBlock Text="Enter your admin password to continue."
+                   FontSize="13" HorizontalAlignment="Center" Margin="0,0,0,24"
                    TextWrapping="Wrap" TextAlignment="Center" />
         <PasswordBox x:Name="CodeBox"
-                     md:HintAssist.Hint="Master code"
+                     md:HintAssist.Hint="Admin password"
                      md:HintAssist.IsFloating="True"
-                     Style="{StaticResource MaterialDesignOutlinedPasswordBox}"
+                     Style="{StaticResource MaterialDesignOutlinedRevealPasswordBox}"
                      Margin="0,0,0,8"
                      KeyDown="CodeBox_KeyDown" />
         <TextBlock x:Name="ErrorText"

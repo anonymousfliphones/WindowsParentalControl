@@ -34,3 +34,7 @@ installer/Output/
 
 # Local master code — contains your secret, never commit this
 *.local.cs
+
+# Code signing private key and its password — never commit these
+installer/AFPDevs-codesign.pfx
+*.password.local

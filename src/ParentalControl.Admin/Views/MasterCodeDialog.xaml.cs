@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using ParentalControl.Core.Security;
 
 namespace ParentalControl.Admin.Views;
 
@@ -12,18 +13,14 @@ public partial class MasterCodeDialog : Window
     }
 
     private void OK_Click(object sender, RoutedEventArgs e) => TrySubmit();
-
-    private void CodeBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter) TrySubmit();
-    }
+    private void CodeBox_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) TrySubmit(); }
 
     private void TrySubmit()
     {
         ErrorText.Visibility = Visibility.Collapsed;
-        if (CodeBox.Password != MasterCode.Value)
+        if (!AdminPassword.Verify(CodeBox.Password))
         {
-            ErrorText.Text = "Incorrect code. Try again.";
+            ErrorText.Text = "Incorrect password. Try again.";
             ErrorText.Visibility = Visibility.Visible;
             CodeBox.Clear();
             CodeBox.Focus();

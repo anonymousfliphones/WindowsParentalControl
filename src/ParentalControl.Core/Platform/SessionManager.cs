@@ -5,9 +5,10 @@ namespace ParentalControl.Core.Platform;
 
 public static class SessionManager
 {
-    public static bool ForceLogoff(int sessionId)
+    // Sends the session back to the sign-in screen; apps keep running and nothing is lost.
+    public static bool LockSession(int sessionId)
     {
-        return NativeMethods.WTSLogoffSession(
+        return NativeMethods.WTSDisconnectSession(
             NativeMethods.WTS_CURRENT_SERVER_HANDLE,
             sessionId,
             false);

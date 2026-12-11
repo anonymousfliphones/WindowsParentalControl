@@ -66,10 +66,18 @@ public static class UserRepository
     public static void DeleteBySid(string sid)
     {
         using var connection = DatabaseManager.CreateConnection();
+        using var tx = connection.BeginTransaction();
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "DELETE FROM users WHERE sid = @sid";
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            DELETE FROM lockout_windows WHERE user_id IN (SELECT id FROM users WHERE sid = @sid);
+            DELETE FROM limits WHERE user_id IN (SELECT id FROM users WHERE sid = @sid);
+            DELETE FROM usage WHERE user_id IN (SELECT id FROM users WHERE sid = @sid);
+            DELETE FROM users WHERE sid = @sid;
+            """;
         cmd.Parameters.AddWithValue("@sid", sid);
         cmd.ExecuteNonQuery();
+        tx.Commit();
     }
 
     private static User ReadUser(SqliteDataReader reader)
