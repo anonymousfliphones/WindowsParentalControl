@@ -4,18 +4,80 @@
 >
 > This application was entirely vibe coded using **Claude Code with Claude Opus 4.6 (High)** and should be treated as such. The code was generated through conversational AI-assisted development — no line was hand-written. While functional and tested on the developer's machine, it has not undergone formal code review, security audit, or extensive QA. Use at your own discretion, review the source before deploying in any sensitive environment, and expect rough edges.
 
+> **About this fork**
+>
+> This is the AFPDevs fork of [robertpin/WindowsParentalControl](https://github.com/robertpin/WindowsParentalControl). It adds multiple lockout windows, an extra-time popup protected by the admin password, locking instead of signing out, an admin password with first-run setup, a master recovery code, and a self-contained installer. It also removes the event/activity log. See [What's new in this fork](#whats-new-in-this-fork).
+
 ## Download
 
-Download the latest installer (`ParentalControlSetup.exe`) from the [GitHub Releases page](https://github.com/robertpin/WindowsParentalControl/releases). Run it as administrator and follow the on-screen instructions.
+Download the latest installer (`ParentalControlSetup.exe`) from the [Releases page](https://github.com/anonymousfliphones/WindowsParentalControl/releases). Run it as administrator and follow the on-screen instructions. You don't need to install .NET first: the runtime is bundled.
 
 ---
 
 ## What Is This?
 
-Parental Control is a **Windows desktop application** that lets administrators enforce screen time limits and usage schedules on local Windows user accounts. It consists of two components:
+Parental Control is a **Windows desktop application** that lets administrators enforce screen time limits and lockout times on local Windows user accounts. It has three parts:
 
-- **Admin UI** — a WPF desktop app where you configure per-user time limits and schedules, view usage, and monitor events.
-- **Background Service** — a Windows Service that runs silently, tracks active sessions, enforces limits, and forcefully logs users off when they exceed their allowed time or fall outside their permitted schedule.
+- **Admin UI**: a WPF desktop app, protected by an admin password, where you set each user's daily limit and lockout windows and see today's usage.
+- **Background Service**: a Windows Service that runs silently, tracks active sessions, and enforces limits. When time is up it shows the user a popup and then **locks** the session. It does not sign them out, so open apps and unsaved work stay as they are.
+- **Extra-Time Popup**: a small app the service opens on the user's desktop. It counts down to the lock and lets a parent type the admin password to give extra minutes.
+
+---
+
+## What's New in This Fork
+
+### Multiple Lockout Windows
+- Add **as many lockout windows as you want** per user (e.g. 1:00 AM – 9:00 AM for night-time, 3:00 PM – 4:00 PM for homework)
+- Each window can have an optional **label** (e.g. "Bedtime", "Homework")
+- Times are shown in **12-hour AM/PM** format
+- Windows that cross midnight (e.g. 10:00 PM – 7:00 AM) work as expected
+- Add or delete windows one at a time, or remove them all at once
+- This replaces the original single "allowed hours" schedule
+
+### Daily Time Limit
+- Set a maximum number of minutes per day for each user, or remove the limit
+- **Used today** is shown and can be edited (to give back time or correct it)
+- Only today's count is stored. It starts again from zero each day, and no usage history is kept.
+
+### Extra-Time Popup (instead of sign-out)
+When a restricted user's daily time runs out or a lockout window starts:
+1. A popup appears **immediately** on the user's screen, explaining why (e.g. *"The computer is locked from 1:00 AM to 9:00 AM (Bedtime)."*)
+2. It counts down **2 minutes** ("Locking in 1:59…") so the user can save their work
+3. A parent can choose **15 / 30 / 60 / 120 minutes** or type a number, enter the **admin password**, and click to give extra time. The session stays unlocked for that long.
+4. If no time is given, the session is **locked** (not signed out). All apps and documents stay open.
+5. When the user signs back in while still restricted, the popup appears again, this time **full screen** with a **30-second** countdown, so unlocking again doesn't give 2 more free minutes
+
+Other details:
+- The popup can't be closed. If it is killed, the service reopens it with the time that was left.
+- **5 wrong passwords** block password entry for **10 minutes**
+- The check runs as soon as a user signs in or unlocks, so the popup has no delay
+- Timers use the system tick count, so changing the clock doesn't stretch extra time
+
+### Admin Password
+- **First launch:** a welcome screen asks you to create the admin password before anything else
+- **Every launch** after that asks for the admin password
+- **Eye icon** on password fields to show or hide what you type
+- **Settings (gear icon) → Change admin password**: you must enter the current password first
+- The password is stored only as a SHA-256 hash in `C:\ProgramData\ParentalControl\admin.hash` (folder limited to SYSTEM and Administrators)
+- The same password is used in the extra-time popup
+
+### Master Code (recovery)
+A master code can be compiled into your own build, so that if the admin password is forgotten you can still get in. It works anywhere the admin password is accepted (Admin UI and extra-time popup).
+
+- The code lives in `src/ParentalControl.Core/Security/MasterCode.local.cs`, which is **gitignored** and never committed
+- To set one up, copy `MasterCode.local.cs.template` to `MasterCode.local.cs` in the same folder and put your code in it
+- If the file is missing, as in the GitHub Actions release builds, the app has no master code and only the admin password works
+
+### Tracking Removed
+- The original **event/audit log** (logins, logouts, sleep/wake, forced logouts and so on) has been removed, and the `events` table is dropped from existing databases
+- Only what enforcement needs is stored: users, limits, lockout windows, and **today's** minutes used
+
+### Installer
+- **Self-contained**: the .NET 8 runtime is bundled, so it installs on any 64-bit Windows 10/11 PC with nothing else to download
+- **License agreement page**: the user must accept the terms (`installer/license.txt`) before installing
+- **Opens the Admin UI automatically** when installation finishes, ready for first-run setup
+- Can be **code-signed as AFPDevs** (see [Code signing](#code-signing-optional)), so Windows shows AFPDevs instead of "Unknown Publisher"
+- Release builds are produced by GitHub Actions when a `v*` tag is pushed (`.github/workflows/release.yml`)
 
 ---
 
@@ -26,58 +88,27 @@ Parental Control is a **Windows desktop application** that lets administrators e
 - Filters out built-in system accounts (DefaultAccount, WDAGUtilityAccount, Guest)
 - Distinguishes between standard users and administrators
 - Administrator accounts are protected — they cannot be restricted (displayed as read-only in the UI)
-
-### Daily Time Limits
-- Set a maximum number of minutes per day for each user (default: 120 minutes)
-- Usage is tracked in real time, accumulating every 60 seconds
-- Administrators can directly edit a user's current daily usage from the Admin UI (useful for granting extra time or correcting usage)
-- Resets automatically at midnight
-
-### Schedule Windows
-- Define allowed hours for each user (e.g., 08:00 to 22:00)
-- Users are forcefully logged off if they are still logged in when their schedule window closes
-- Login attempts outside the schedule window are denied
+- Removing a user also removes their limit, lockout windows and usage
 
 ### Automatic Enforcement
-- The background service checks all active sessions every 60 seconds
-- If a user exceeds their daily limit, they are immediately logged off
-- If a user is logged in outside their allowed schedule, they are immediately logged off
-- Login attempts are blocked if the user has already exhausted their daily limit or is outside their schedule
-
-### Event & Audit Logging
-All enforcement actions are logged with timestamps, user SIDs, and details:
-
-| Event Type | Description |
-|---|---|
-| `LOGIN` | User logged in successfully |
-| `LOGOUT` | User logged out |
-| `SLEEP` | System entered sleep mode |
-| `WAKE` | System resumed from sleep |
-| `LIMIT_REACHED` | Daily usage limit was reached |
-| `FORCED_LOGOUT` | User was forcefully logged off |
-| `LOGIN_DENIED` | Login attempt was rejected |
-| `CLOCK_TAMPER` | System clock manipulation was detected |
+- The background service checks all active sessions every 5 seconds, and right away when a user signs in or unlocks
+- A restricted user who has used up their daily limit, or is inside a lockout window, gets the extra-time popup and is then locked
+- Usage is counted only while the session is unlocked. Locked or disconnected time is not counted.
 
 ### Clock Tamper Detection
 - Detects when the system clock is set backwards (e.g., a user trying to gain extra screen time)
-- Immediately fills the restricted user's daily usage to their maximum allowed minutes, locking them out for the rest of the day
-- Forces the user off the system
-- Logs a `CLOCK_TAMPER` event with timestamps showing the time reversal
+- Immediately fills the restricted user's daily usage to their maximum allowed minutes, so they are locked for the rest of the day
 
 ### Sleep/Wake Awareness
 - Usage tracking pauses when the system enters sleep mode
 - Resumes accurately on wake — sleep time is not counted against the user
 - All active session times are flushed to the database before sleep
-- Retroactively detects undetected sleep/hibernate events by identifying gaps in session activity greater than 2 minutes
-
-### Data Retention
-- Events and usage records older than 30 days are automatically deleted
-- Cleanup runs daily at midnight
-- Keeps the database size manageable over time
+- Detects missed sleep/hibernate events: a gap of more than 2 minutes in session activity counts as 1 minute
 
 ### Security
 - The `C:\ProgramData\ParentalControl\` directory is locked via ACLs to SYSTEM and Administrators only
-- Restricted users cannot directly access or modify the database
+- Restricted users cannot directly access or modify the database or the password hash
+- Extra time can only be given with the admin password (or master code), checked by the service, not by the popup
 
 ### Service Status Monitoring
 - The admin UI polls the Windows Service status every 5 seconds
@@ -88,30 +119,33 @@ All enforcement actions are logged with timestamps, user SIDs, and details:
 ## Architecture
 
 ```
-+---------------------------+       +---------------------------+
-|   ParentalControl.Admin   |       | ParentalControl.Service   |
-|   (WPF Desktop App)       |       | (Windows Service)         |
-|                           |       |                           |
-|  - Dashboard View         |       |  - Session Tracker        |
-|  - User Detail View       |       |  - Usage Monitor Worker   |
-|  - Service Status Monitor |       |  - Session Change Handler |
-+------------+--------------+       +------------+--------------+
-             |                                   |
-             |         Shared Library            |
-             +--------->  ParentalControl.Core <-+
++---------------------------+       +-----------------------------+       +---------------------------+
+|   ParentalControl.Admin   |       |  ParentalControl.Service    |       |  ParentalControl.Prompt   |
+|   (WPF Desktop App)       |       |  (Windows Service, SYSTEM)  |       |  (WPF, runs as the user)  |
+|                           |       |                             |       |                           |
+|  - Admin password gate    |       |  - Session Tracker          | start |  - Countdown to lock      |
+|  - Dashboard View         |       |  - Usage Monitor Worker     |------>|  - Give extra minutes     |
+|  - User Detail View       |       |  - Enforcement State        |       |  - Full-screen after lock |
+|  - Settings / password    |       |  - Grant Pipe Server        |<------|                           |
+|  - Service Status Monitor |       |  - User Session Launcher    | pipe  |                           |
++------------+--------------+       +-------------+---------------+       +---------------------------+
+             |                                    |
+             |          Shared Library            |
+             +--------->  ParentalControl.Core <--+
                         |                      |
                         |  - Data Models       |
                         |  - Repositories      |
                         |  - Database Manager  |
                         |  - Session Manager   |
-                        |  - Native Methods    |
+                        |  - Admin Password    |
+                        |  - Master Code       |
                         +----------+-----------+
                                    |
                             SQLite Database
                    (C:\ProgramData\ParentalControl\data.db)
 ```
 
-Both the Admin UI and the Service share the same SQLite database. When you change a user's limits in the Admin UI, the Service picks up those changes on its next 60-second tick.
+The Admin UI and the Service share the same SQLite database, and the Service reads limit changes on its next check. The Service starts the Prompt on the user's desktop (`CreateProcessAsUser`). The Prompt sends the minutes and password back over the named pipe `ParentalControl.Grant`. The Service checks the password and which session sent the request, then gives the extra time.
 
 ---
 
@@ -126,8 +160,9 @@ Both the Admin UI and the Service share the same SQLite database. When you chang
 | Database | SQLite (Microsoft.Data.Sqlite) |
 | Logging | Serilog (rolling file, 30-day retention) |
 | Platform Integration | Windows Terminal Services API (P/Invoke) |
+| Service ↔ Popup IPC | Named pipe |
 | Installer | Inno Setup 6 |
-| Target Framework | .NET 8.0 |
+| Target Framework | .NET 8.0 (self-contained) |
 | Target OS | Windows (x64 only) |
 
 ---
@@ -138,16 +173,19 @@ Both the Admin UI and the Service share the same SQLite database. When you chang
 ParentalControl/
 ├── src/
 │   ├── ParentalControl.Admin/           # WPF Admin UI
-│   │   ├── App.xaml(.cs)                # App startup, Material Design theme config
-│   │   ├── MainWindow.xaml(.cs)         # Main window with service status indicator
+│   │   ├── App.xaml(.cs)                # Startup: first-run setup or password prompt, then main window
+│   │   ├── MainWindow.xaml(.cs)         # Main window, service status, Settings (gear) menu
 │   │   ├── Views/
-│   │   │   ├── DashboardView.xaml(.cs)  # User list, admin list, recent events
-│   │   │   └── UserDetailView.xaml(.cs) # Per-user limits config and event history
+│   │   │   ├── WelcomeDialog.xaml(.cs)        # First launch: create the admin password
+│   │   │   ├── MasterCodeDialog.xaml(.cs)     # Admin password prompt on launch
+│   │   │   ├── ChangePasswordDialog.xaml(.cs) # Change password (needs the current one)
+│   │   │   ├── DashboardView.xaml(.cs)        # User list and admin list
+│   │   │   └── UserDetailView.xaml(.cs)       # Daily limit + lockout windows per user
 │   │   ├── ViewModels/
 │   │   │   ├── MainViewModel.cs         # Service polling, view navigation
-│   │   │   ├── DashboardViewModel.cs    # User discovery, event loading
-│   │   │   ├── UserDetailViewModel.cs   # Limit editing, validation, save/remove
-│   │   │   └── UserRow.cs              # Per-user presentation model
+│   │   │   ├── DashboardViewModel.cs    # User discovery
+│   │   │   ├── UserDetailViewModel.cs   # Daily limit, used today, lockout windows
+│   │   │   └── UserRow.cs               # Per-user presentation model
 │   │   ├── Helpers/
 │   │   │   └── DataGridScrollHelper.cs  # Shared DataGrid scroll behavior
 │   │   └── Services/
@@ -157,32 +195,44 @@ ParentalControl/
 │   │   ├── Data/
 │   │   │   ├── DatabaseManager.cs       # SQLite initialization and schema
 │   │   │   ├── UserRepository.cs        # User CRUD
-│   │   │   ├── LimitRepository.cs       # Limit config CRUD
-│   │   │   ├── UsageRepository.cs       # Daily usage tracking
-│   │   │   └── EventRepository.cs       # Event logging and queries
+│   │   │   ├── LimitRepository.cs       # Daily limit CRUD
+│   │   │   ├── LockoutWindowRepository.cs # Lockout window CRUD
+│   │   │   └── UsageRepository.cs       # Today's usage
 │   │   ├── Models/
 │   │   │   ├── User.cs                  # User model (Id, Sid, Username, IsRestricted)
-│   │   │   ├── LimitConfig.cs           # Limit model (DailyMinutes, ScheduleStart/End)
-│   │   │   ├── UsageRecord.cs           # Usage model (UserId, Date, MinutesUsed)
-│   │   │   ├── EventRecord.cs           # Event model (Timestamp, UserSid, EventType)
-│   │   │   └── EventType.cs             # Event type enum
+│   │   │   ├── LimitConfig.cs           # Limit model (DailyMinutes)
+│   │   │   └── LockoutWindow.cs         # Lockout window (start, end, label)
+│   │   ├── Security/
+│   │   │   ├── AdminPassword.cs         # Password hash: set, verify, change
+│   │   │   ├── MasterCode.cs            # Master code hook (value comes from the .local.cs file)
+│   │   │   └── MasterCode.local.cs.template # Copy to MasterCode.local.cs (gitignored)
 │   │   ├── Platform/
-│   │   │   ├── SessionManager.cs        # WTS API wrapper (sessions, force logoff)
+│   │   │   ├── SessionManager.cs        # WTS API wrapper (sessions, lock)
 │   │   │   └── NativeMethods.cs         # P/Invoke for wtsapi32.dll
 │   │   └── Logging/
 │   │       └── LoggingConfig.cs         # Serilog configuration
 │   │
+│   ├── ParentalControl.Prompt/          # Extra-time popup (runs on the user's desktop)
+│   │   ├── App.xaml(.cs)                # Reads --reason, --seconds, --fullscreen
+│   │   └── PromptWindow.xaml(.cs)       # Countdown, minutes, password, sends request to the service
+│   │
 │   └── ParentalControl.Service/         # Windows Service
 │       ├── Program.cs                   # Host setup, DI registration
-│       ├── ParentalControlServiceLifetime.cs  # Session change & power event handlers
-│       ├── SessionTracker.cs            # Active session tracking & enforcement
-│       └── UsageMonitorWorker.cs        # 60-second enforcement loop
+│       ├── ParentalControlServiceLifetime.cs  # Logon/lock/unlock & power event handlers
+│       ├── SessionTracker.cs            # Active session tracking, usage counting
+│       ├── UsageMonitorWorker.cs        # Enforcement loop (popup → lock)
+│       ├── EnforcementState.cs          # Extra-time grants, popups, wrong-password block
+│       ├── GrantPipeServer.cs           # Named pipe that receives extra-time requests
+│       └── UserSessionLauncher.cs       # Starts the popup in the user's session
 │
 ├── installer/
 │   ├── ParentalControl.iss              # Inno Setup installer script
+│   ├── license.txt                      # License agreement shown by the installer
+│   ├── AFPDevs-codesign.cer             # Public code-signing certificate
 │   └── Output/                          # Generated installer output
 │
-├── build.ps1                            # Build & package script
+├── .github/workflows/release.yml        # Builds and publishes a release on v* tags
+├── build.ps1                            # Build, sign & package script
 ├── icon.ico                             # Application icon
 ├── ParentalControl.slnx                 # Solution file
 └── .gitignore
@@ -195,15 +245,26 @@ ParentalControl/
 ### Prerequisites
 
 - **Windows 10/11** (x64)
-- **.NET 8 SDK** — [Download](https://dotnet.microsoft.com/download/dotnet/8.0)
-- **Inno Setup 6** (for building the installer) — [Download](https://jrsoftware.org/isdownload.php)
+- **.NET 8 SDK** (only to build; the installer doesn't need it): [Download](https://dotnet.microsoft.com/download/dotnet/8.0)
+- **Inno Setup 6** (for building the installer): [Download](https://jrsoftware.org/isdownload.php)
 
 ### Clone the Repository
 
 ```bash
-git clone https://github.com/your-username/ParentalControl.git
-cd ParentalControl
+git clone https://github.com/anonymousfliphones/WindowsParentalControl.git
+cd WindowsParentalControl
 ```
+
+### Master Code (optional)
+
+To build with a master recovery code, copy the template and put your code in it:
+
+```powershell
+Copy-Item src\ParentalControl.Core\Security\MasterCode.local.cs.template `
+          src\ParentalControl.Core\Security\MasterCode.local.cs
+```
+
+`*.local.cs` is in `.gitignore`, so the code never ends up on GitHub. Builds without the file simply have no master code.
 
 ### Running in Development
 
@@ -219,14 +280,20 @@ To run the Service in console mode during development:
 dotnet run --project src/ParentalControl.Service
 ```
 
-> **Note:** The service needs to run with administrator privileges to track sessions and enforce logoffs. Right-click your terminal and "Run as Administrator" before starting the service.
+> **Note:** The service needs to run with administrator privileges to track and lock sessions. Right-click your terminal and "Run as Administrator" before starting the service.
 
 ### Building the Installer
 
-The `build.ps1` script publishes both projects as self-contained win-x64 binaries and then invokes Inno Setup to create the installer:
+The `build.ps1` script publishes the Service, Admin UI and Prompt as self-contained win-x64 binaries and then invokes Inno Setup to create the installer:
 
 ```powershell
 .\build.ps1
+```
+
+If Inno Setup is installed somewhere other than the default folder, pass its path:
+
+```powershell
+.\build.ps1 -InnoSetupPath "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 ```
 
 If the script fails with this error:
@@ -244,26 +311,38 @@ powershell.exe -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 The build produces:
-- `publish/service/` — Self-contained service binaries
-- `publish/admin/` — Self-contained admin UI binaries
-- `installer/Output/ParentalControlSetup.exe` — The installer
+- `publish/service/`: self-contained service binaries
+- `publish/admin/`: self-contained admin UI and extra-time popup binaries
+- `installer/Output/ParentalControlSetup.exe`: the installer
+
+### Code Signing (optional)
+
+`build.ps1` signs the installer as **AFPDevs** when all of these are present:
+
+- `installer/AFPDevs-codesign.pfx`: the signing certificate with its private key (gitignored)
+- `installer/AFPDevs-codesign.password.local`: the PFX password (gitignored)
+- `signtool.exe` from the Windows SDK
+
+If any are missing, the build still works but is unsigned. The certificate is self-signed, so a PC shows AFPDevs as the publisher only after `installer/AFPDevs-codesign.cer` is imported into its **Trusted Root Certification Authorities** and **Trusted Publishers** stores. GitHub release builds are unsigned.
 
 ### Installing
 
 Run `ParentalControlSetup.exe` as administrator. The installer will:
 
-1. Install files to `C:\Program Files\ParentalControl\`
-2. Register and start the `ParentalControl.Service` Windows Service (auto-start, runs as LocalSystem)
-3. Configure automatic service restart on failure (10s, 30s, 60s intervals)
-4. Create Start Menu and Desktop shortcuts for the Admin UI
+1. Show the license agreement, which must be accepted
+2. Install files to `C:\Program Files\ParentalControl\`
+3. Register and start the `ParentalControl.Service` Windows Service (auto-start, runs as LocalSystem)
+4. Configure automatic service restart on failure (10s, 30s, 60s intervals)
+5. Create Start Menu and Desktop shortcuts for the Admin UI
+6. Open the Admin UI, which asks you to create the admin password
 
 ### Uninstalling
 
-Navigate to `C:\Program Files\ParentalControl\` and run `uninst000.exe`. This will launch the uninstaller, which will:
+Uninstall **Parental Control** from **Settings → Apps → Installed apps** (or run `unins000.exe` in `C:\Program Files\ParentalControl\`). The uninstaller will:
 
 - Stop and remove the `ParentalControl.Service` Windows Service
 - Remove all program files from `C:\Program Files\ParentalControl\`
-- Remove the database and logs from `C:\ProgramData\ParentalControl\`
+- Remove the database, password hash and logs from `C:\ProgramData\ParentalControl\`
 - Remove Start Menu and Desktop shortcuts
 
 ---
@@ -272,24 +351,25 @@ Navigate to `C:\Program Files\ParentalControl\` and run `uninst000.exe`. This wi
 
 ### Service Lifecycle
 
-1. **Startup** — The service initializes the SQLite database, recovers any existing active sessions, and begins the 60-second monitoring loop.
-2. **Session Change** — When a user logs on, the service checks their restrictions. If the user is outside their schedule or has exhausted their daily limit, login is denied (forced logoff). Otherwise, the session is tracked.
-3. **Monitoring Loop** — Every 60 seconds, the service iterates over all active sessions. For each restricted user, it increments their daily usage and checks limits. Violations trigger a forced logoff.
-4. **Logoff** — When a user logs off (or is forced off), accumulated session time is flushed to the database.
-5. **Sleep/Wake** — On system sleep, all session times are flushed and tracking pauses. On wake, tracking resumes without counting sleep time.
+1. **Startup**: the service initializes the SQLite database, recovers any existing active sessions, and starts the monitoring loop.
+2. **Sign-in / Unlock**: the session is tracked and checked right away. If the user is restricted, the extra-time popup appears without delay.
+3. **Monitoring Loop**: every 5 seconds, the service adds the time used by each unlocked session and checks the user's daily limit and lockout windows. If the user is restricted and has no extra time left, the popup is shown. When its countdown ends, the session is locked.
+4. **Extra Time**: the popup sends the minutes and password over the named pipe. If the password (or master code) is right, the user gets that many minutes before the popup comes back.
+5. **Lock / Sign-out**: when a session is locked, disconnected or signed out, its time is saved and counting stops until it's unlocked.
+6. **Sleep/Wake**: on system sleep, all session times are flushed and tracking pauses. On wake, tracking resumes without counting sleep time.
 
 ### Data Flow
 
-The Admin UI and the Service both read/write the same SQLite database at `C:\ProgramData\ParentalControl\data.db`. There is no API or IPC between them — the database is the shared state. SQLite's WAL (Write-Ahead Logging) mode ensures safe concurrent access.
+The Admin UI and the Service both read/write the same SQLite database at `C:\ProgramData\ParentalControl\data.db`; the database is the shared state between them. SQLite's WAL (Write-Ahead Logging) mode ensures safe concurrent access. The only IPC is the `ParentalControl.Grant` named pipe between the popup and the Service.
 
 ### Database Schema
 
 | Table | Purpose |
 |---|---|
 | `users` | Local Windows users (SID, username, restricted flag) |
-| `limits` | Per-user limit config (daily minutes, schedule start/end) |
-| `usage` | Daily usage records (user, date, minutes used) |
-| `events` | Audit log of all enforcement events |
+| `limits` | Per-user daily limit in minutes |
+| `lockout_windows` | Per-user lockout windows (start, end, label) |
+| `usage` | Minutes used today (older days are deleted) |
 
 ---
 
@@ -297,9 +377,10 @@ The Admin UI and the Service both read/write the same SQLite database at `C:\Pro
 
 | Path | Contents |
 |---|---|
-| `C:\Program Files\ParentalControl\admin\` | Admin UI binaries |
+| `C:\Program Files\ParentalControl\admin\` | Admin UI and extra-time popup binaries |
 | `C:\Program Files\ParentalControl\service\` | Service binaries |
 | `C:\ProgramData\ParentalControl\data.db` | SQLite database |
+| `C:\ProgramData\ParentalControl\admin.hash` | Admin password hash |
 | `C:\ProgramData\ParentalControl\logs\` | Rolling log files (30-day retention) |
 
 ---
