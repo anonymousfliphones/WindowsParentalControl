@@ -27,6 +27,7 @@ UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\admin\{#MyAppExeName}
 SetupIconFile=..\icon.ico
 CloseApplications=force
+LicenseFile=license.txt
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -43,6 +44,9 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
     IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"
 Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
     IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"
+
+[Run]
+Filename: "{app}\admin\{#MyAppExeName}"; Description: "Launch Parental Control"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]
 ; Stop and delete the service before files are removed

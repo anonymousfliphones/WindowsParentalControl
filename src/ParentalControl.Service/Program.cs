@@ -11,7 +11,9 @@ var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddSingleton(logger);
 builder.Services.AddSingleton<SessionTracker>();
+builder.Services.AddSingleton<EnforcementState>();
 builder.Services.AddHostedService<UsageMonitorWorker>();
+builder.Services.AddHostedService<GrantPipeServer>();
 builder.Services.AddSingleton<IHostLifetime>(sp =>
 {
     var env = sp.GetRequiredService<IHostEnvironment>();
@@ -20,10 +22,11 @@ builder.Services.AddSingleton<IHostLifetime>(sp =>
     var hostOptions = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<HostOptions>>();
     var serviceOptions = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<WindowsServiceLifetimeOptions>>();
     var sessionTracker = sp.GetRequiredService<SessionTracker>();
+    var enforcementState = sp.GetRequiredService<EnforcementState>();
     var serilogLogger = sp.GetRequiredService<Serilog.ILogger>();
 
     return new ParentalControlServiceLifetime(
-        env, appLifetime, loggerFactory, hostOptions, serviceOptions, sessionTracker, serilogLogger);
+        env, appLifetime, loggerFactory, hostOptions, serviceOptions, sessionTracker, enforcementState, serilogLogger);
 });
 
 var host = builder.Build();

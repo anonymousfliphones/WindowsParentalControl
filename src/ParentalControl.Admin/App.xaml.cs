@@ -1,4 +1,5 @@
 using System.Windows;
+using ParentalControl.Core.Security;
 using ParentalControl.Admin.Views;
 using ParentalControl.Core.Data;
 
@@ -9,18 +10,18 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Closing the password dialog would otherwise end the app before the dashboard opens.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
         DatabaseManager.Initialize();
 
-        if (MasterCode.Value is not null)
-        {
-            var dialog = new MasterCodeDialog();
-            if (dialog.ShowDialog() != true)
-            {
-                Shutdown();
-                return;
-            }
-        }
+        Window gate = AdminPassword.IsSet() ? new MasterCodeDialog() : new WelcomeDialog();
+        if (gate.ShowDialog() != true) { Shutdown(); return; }
 
-        new MainWindow().Show();
+        var main = new MainWindow();
+        MainWindow = main;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        main.Show();
     }
 }

@@ -60,6 +60,17 @@ public static class DatabaseManager
                 FOREIGN KEY (user_id) REFERENCES users(id)
             );
 
+            CREATE TABLE IF NOT EXISTS lockout_windows (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                window_start TEXT NOT NULL,
+                window_end TEXT NOT NULL,
+                label TEXT NOT NULL DEFAULT '',
+                FOREIGN KEY (user_id) REFERENCES users(id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_lockout_windows_user ON lockout_windows (user_id);
+
             CREATE TABLE IF NOT EXISTS usage (
                 user_id INTEGER NOT NULL,
                 date TEXT NOT NULL,
@@ -68,16 +79,7 @@ public static class DatabaseManager
                 FOREIGN KEY (user_id) REFERENCES users(id)
             );
 
-            CREATE TABLE IF NOT EXISTS events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TEXT NOT NULL,
-                user_sid TEXT NOT NULL,
-                event_type TEXT NOT NULL,
-                details TEXT NOT NULL DEFAULT ''
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events (timestamp);
-            CREATE INDEX IF NOT EXISTS idx_events_user_timestamp ON events (user_sid, timestamp);
+            DROP TABLE IF EXISTS events;
             """;
         schemaCmd.ExecuteNonQuery();
     }

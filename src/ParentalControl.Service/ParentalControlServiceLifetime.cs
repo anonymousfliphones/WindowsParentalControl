@@ -7,6 +7,7 @@ namespace ParentalControl.Service;
 public sealed class ParentalControlServiceLifetime : WindowsServiceLifetime
 {
     private readonly SessionTracker _sessionTracker;
+    private readonly EnforcementState _state;
     private readonly Serilog.ILogger _logger;
 
     public ParentalControlServiceLifetime(
@@ -16,12 +17,14 @@ public sealed class ParentalControlServiceLifetime : WindowsServiceLifetime
         IOptions<HostOptions> optionsAccessor,
         IOptions<WindowsServiceLifetimeOptions> windowsServiceOptions,
         SessionTracker sessionTracker,
+        EnforcementState state,
         Serilog.ILogger logger)
         : base(environment, applicationLifetime, loggerFactory, optionsAccessor, windowsServiceOptions)
     {
         CanHandleSessionChangeEvent = true;
         CanHandlePowerEvent = true;
         _sessionTracker = sessionTracker;
+        _state = state;
         _logger = logger;
     }
 
@@ -35,9 +38,21 @@ public sealed class ParentalControlServiceLifetime : WindowsServiceLifetime
             {
                 case SessionChangeReason.SessionLogon:
                     _sessionTracker.OnUserLogon(changeDescription.SessionId);
+                    _state.RequestCheck();
                     break;
                 case SessionChangeReason.SessionLogoff:
                     _sessionTracker.OnUserLogoff(changeDescription.SessionId);
+                    break;
+                case SessionChangeReason.SessionLock:
+                case SessionChangeReason.ConsoleDisconnect:
+                case SessionChangeReason.RemoteDisconnect:
+                    _sessionTracker.OnSessionPaused(changeDescription.SessionId);
+                    break;
+                case SessionChangeReason.SessionUnlock:
+                case SessionChangeReason.ConsoleConnect:
+                case SessionChangeReason.RemoteConnect:
+                    _sessionTracker.OnSessionResumed(changeDescription.SessionId);
+                    _state.RequestCheck();
                     break;
             }
         }

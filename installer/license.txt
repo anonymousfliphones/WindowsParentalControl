@@ -1,0 +1,25 @@
+PARENTAL CONTROL SOFTWARE - TERMS OF USE
+
+By installing this software, you acknowledge and agree to the following:
+
+1. AUTHORIZATION
+   You are the parent or legal guardian of the child(ren) on whose device
+   this software is being installed. You have full authority to install and
+   configure parental controls on this device.
+
+2. MONITORING AND RESTRICTIONS
+   This software monitors device usage and enforces time limits set by the
+   administrator. It may log on and log off users automatically according
+   to the schedule you configure.
+
+3. RESPONSIBILITY
+   You take full responsibility for configuring this software appropriately
+   for your household. The administrator is responsible for all settings,
+   schedules, and restrictions applied through this software.
+
+4. NO WARRANTY
+   This software is provided as-is. The developer is not responsible for
+   any unintended consequences of its use.
+
+By clicking "I accept the agreement" you confirm that you have read,
+understood, and agree to these terms.

@@ -9,154 +9,134 @@ namespace ParentalControl.Admin.ViewModels;
 
 public partial class UserDetailViewModel : ObservableObject
 {
-    private readonly Dictionary<string, string> _sidToUsername;
     private readonly Action _navigateBack;
 
     public UserRow User { get; }
 
-    [ObservableProperty]
-    private int _dailyMinutes = 120;
+    [ObservableProperty] private ObservableCollection<LockoutWindow> _lockoutWindows = [];
+    [ObservableProperty] private string _newWindowStart = "";
+    [ObservableProperty] private string _newWindowEnd = "";
+    [ObservableProperty] private string _newWindowLabel = "";
 
-    [ObservableProperty]
-    private string _lockoutStart = "1:00 AM";
-
-    [ObservableProperty]
-    private string _lockoutEnd = "9:00 AM";
-
-    [ObservableProperty]
-    private int _editableUsageMinutes;
-
-    [ObservableProperty]
-    private ObservableCollection<EventRecord> _eventRecords = [];
+    [ObservableProperty] private string _dailyLimitMinutes = "";
+    [ObservableProperty] private string _usedTodayMinutes = "0";
 
     public UserDetailViewModel(UserRow user, Dictionary<string, string> sidToUsername, Action navigateBack)
     {
         User = user;
-        _sidToUsername = sidToUsername;
         _navigateBack = navigateBack;
     }
 
-    public void LoadAll()
-    {
-        RefreshUser();
-        LoadLimitFields();
-        RefreshEvents();
-        EditableUsageMinutes = User.TodayMinutesUsed;
-    }
+    public void LoadAll() => RefreshUser();
 
-    [RelayCommand]
-    private void GoBack()
-    {
-        _navigateBack();
-    }
+    [RelayCommand] private void GoBack() => _navigateBack();
 
     [RelayCommand]
     private void RefreshUser()
     {
-        User.RefreshUsage();
-        User.RefreshLimits();
-        LoadLimitFields();
-        EditableUsageMinutes = User.TodayMinutesUsed;
+        User.Refresh();
+        LockoutWindows = new ObservableCollection<LockoutWindow>(LockoutWindowRepository.GetByUserId(User.Id));
+        DailyLimitMinutes = User.DailyMinutes?.ToString() ?? "";
+        UsedTodayMinutes = User.TodayMinutesUsed.ToString();
     }
 
     [RelayCommand]
-    private void RefreshEvents()
+    private void SetDailyLimit()
     {
-        var events = EventRepository.GetEvents(userSid: User.Sid);
-        foreach (var evt in events)
+        if (!int.TryParse(DailyLimitMinutes, out var minutes) || minutes < 1 || minutes > 1440)
         {
-            evt.Username = _sidToUsername.TryGetValue(evt.UserSid, out var name) ? name : evt.UserSid;
+            MessageBox.Show("Daily limit must be a number of minutes between 1 and 1440 (e.g. 120 = 2 hours).",
+                "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
-        EventRecords = new ObservableCollection<EventRecord>(events);
+
+        LimitRepository.Upsert(new LimitConfig { UserId = User.Id, DailyMinutes = minutes });
+        UpdateRestricted();
+        RefreshUser();
     }
 
     [RelayCommand]
-    private void SetUsage()
+    private void RemoveDailyLimit()
     {
-        if (EditableUsageMinutes < 0)
+        LimitRepository.Delete(User.Id);
+        UpdateRestricted();
+        RefreshUser();
+    }
+
+    [RelayCommand]
+    private void SetUsedToday()
+    {
+        if (!int.TryParse(UsedTodayMinutes, out var minutes) || minutes < 0)
         {
-            MessageBox.Show("Usage minutes cannot be negative.", "Validation Error",
+            MessageBox.Show("Minutes used today must be 0 or more.", "Validation Error",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.Now);
-        UsageRepository.SetUsage(User.Id, today, EditableUsageMinutes);
-        User.RefreshUsage();
-        EditableUsageMinutes = User.TodayMinutesUsed;
+        UsageRepository.SetMinutes(User.Id, DateOnly.FromDateTime(DateTime.Now), minutes);
+        RefreshUser();
     }
 
     [RelayCommand]
-    private void SetLimits()
+    private void AddWindow()
     {
-        if (!TimeOnly.TryParse(LockoutStart, out var start) ||
-            !TimeOnly.TryParse(LockoutEnd, out var end))
+        if (!TimeOnly.TryParse(NewWindowStart, out var start) ||
+            !TimeOnly.TryParse(NewWindowEnd, out var end))
         {
-            MessageBox.Show("Invalid time format. Use h:mm AM/PM (e.g., 1:00 AM).", "Validation Error",
+            MessageBox.Show("Invalid time format. Use h:mm AM/PM (e.g. 10:00 PM).", "Validation Error",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         if (start == end)
         {
-            MessageBox.Show("Lockout start and end cannot be the same time.", "Validation Error",
+            MessageBox.Show("Start and end cannot be the same time.", "Validation Error",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        if (DailyMinutes < 1 || DailyMinutes > 1440)
-        {
-            MessageBox.Show("Daily minutes must be between 1 and 1440 (24 hours).", "Validation Error",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        LimitRepository.Upsert(new LimitConfig
+        LockoutWindowRepository.Add(new LockoutWindow
         {
             UserId = User.Id,
-            DailyMinutes = DailyMinutes,
-            ScheduleStart = start,
-            ScheduleEnd = end
+            WindowStart = start,
+            WindowEnd = end,
+            Label = NewWindowLabel.Trim()
         });
-        UserRepository.SetRestricted(User.Id, true);
-        User.IsRestricted = true;
-        User.RefreshLimits();
 
-        MessageBox.Show("Limits saved successfully.", "Success",
-            MessageBoxButton.OK, MessageBoxImage.Information);
+        NewWindowStart = "";
+        NewWindowEnd = "";
+        NewWindowLabel = "";
+        UpdateRestricted();
+        RefreshUser();
     }
 
     [RelayCommand]
-    private void RemoveLimits()
+    private void DeleteWindow(int windowId)
     {
-        var result = MessageBox.Show(
-            $"Remove all limits for {User.Username}? This will allow unrestricted access.",
-            "Confirm Remove Limits", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (result != MessageBoxResult.Yes) return;
-
-        LimitRepository.Delete(User.Id);
-        UserRepository.SetRestricted(User.Id, false);
-        User.IsRestricted = false;
-        User.RefreshLimits();
-
-        DailyMinutes = 120;
-        LockoutStart = "1:00 AM";
-        LockoutEnd = "9:00 AM";
+        LockoutWindowRepository.Delete(windowId);
+        UpdateRestricted();
+        RefreshUser();
     }
 
-    private void LoadLimitFields()
+    [RelayCommand]
+    private void RemoveAllWindows()
     {
-        if (User.DailyMinutes.HasValue)
-        {
-            DailyMinutes = User.DailyMinutes.Value;
-            LockoutStart = User.LockoutStart ?? "1:00 AM";
-            LockoutEnd = User.LockoutEnd ?? "9:00 AM";
-        }
-        else
-        {
-            DailyMinutes = 120;
-            LockoutStart = "1:00 AM";
-            LockoutEnd = "9:00 AM";
-        }
+        var result = MessageBox.Show(
+            $"Remove all lockout windows for {User.Username}?",
+            "Confirm", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (result != MessageBoxResult.Yes) return;
+
+        LockoutWindowRepository.DeleteAllForUser(User.Id);
+        UpdateRestricted();
+        RefreshUser();
+    }
+
+    // A user is restricted while they have a daily limit or at least one lockout window.
+    private void UpdateRestricted()
+    {
+        var restricted = LimitRepository.GetByUserId(User.Id) is not null
+                         || LockoutWindowRepository.GetByUserId(User.Id).Count > 0;
+        UserRepository.SetRestricted(User.Id, restricted);
+        User.IsRestricted = restricted;
     }
 }

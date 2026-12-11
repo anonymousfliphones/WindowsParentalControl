@@ -6,7 +6,7 @@
 // 4. Distribute your build to devices
 // 5. NEVER commit MasterCode.local.cs — it is in .gitignore
 // -----------------------------------------------------------------------
-namespace ParentalControl.Admin;
+namespace ParentalControl.Core.Security;
 
 public static partial class MasterCode
 {
