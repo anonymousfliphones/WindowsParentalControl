@@ -12,6 +12,27 @@ public static class UserDiscovery
             .ToList();
     }
 
+    // Every local account on this PC, including disabled ones, and the PC's own account-domain SID
+    // (the part all local account SIDs share). Used to spot accounts that were deleted from Windows.
+    public static (HashSet<string> Sids, string? MachineDomainSid) GetLocalAccountSids()
+    {
+        var sids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? machineDomain = null;
+
+        using var context = new PrincipalContext(ContextType.Machine);
+        using var searcher = new PrincipalSearcher(new UserPrincipal(context));
+        foreach (var principal in searcher.FindAll())
+        {
+            using (principal)
+            {
+                if (principal.Sid is null) continue;
+                sids.Add(principal.Sid.Value);
+                machineDomain ??= principal.Sid.AccountDomainSid?.Value;
+            }
+        }
+        return (sids, machineDomain);
+    }
+
     public static List<(string Sid, string Username, bool IsAdmin)> GetAllLocalUsers()
     {
         var results = new List<(string, string, bool)>();

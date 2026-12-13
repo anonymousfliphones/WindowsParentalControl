@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Security.Principal;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -43,6 +44,8 @@ public partial class DashboardViewModel : ObservableObject
                 UserRepository.DeleteBySid(sid);
             }
 
+            RemoveDeletedAccounts();
+
             var dbUsers = UserRepository.GetAll();
             var standard = dbUsers.Select(UserRow.FromDatabase).ToList();
             var admins = systemUsers
@@ -58,6 +61,27 @@ public partial class DashboardViewModel : ObservableObject
         {
             MessageBox.Show($"Error loading users: {ex.Message}", "Error",
                 MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    // A local account deleted from Windows stays in the database (with its limits) unless removed here.
+    // Only this PC's local accounts are checked, and disabled accounts are kept, so disabling a kid's
+    // account for a while doesn't lose their settings.
+    private static void RemoveDeletedAccounts()
+    {
+        var (localSids, machineDomain) = UserDiscovery.GetLocalAccountSids();
+        if (machineDomain is null) return;
+
+        foreach (var user in UserRepository.GetAll())
+        {
+            if (localSids.Contains(user.Sid)) continue;
+
+            string? domain;
+            try { domain = new SecurityIdentifier(user.Sid).AccountDomainSid?.Value; }
+            catch (ArgumentException) { continue; }
+
+            if (string.Equals(domain, machineDomain, StringComparison.OrdinalIgnoreCase))
+                UserRepository.DeleteBySid(user.Sid);
         }
     }
 
