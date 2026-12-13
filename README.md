@@ -364,7 +364,12 @@ The certificate is self-signed, RSA 4096, valid until **December 10, 2126**. A P
 
 ### Releasing
 
-GitHub Actions builds, signs and publishes a release when a `v*` tag is pushed. It needs two repository secrets (**Settings â†’ Secrets and variables â†’ Actions**):
+GitHub Actions builds, signs and publishes a release. Start it either way:
+
+- **On GitHub:** **Actions** tab → **Build and Release** → **Run workflow** → enter a version (e.g. `1.5.5`) → **Run workflow**. It builds `main`, then creates the `v1.5.5` tag and the release
+- **From a terminal:** push a tag such as `v1.5.5`
+
+The version must be higher than the one installed on the PCs, or they won't offer the update. The build stops if that release or tag already exists. It needs two repository secrets (**Settings â†’ Secrets and variables â†’ Actions**):
 
 | Secret | Contents |
 |---|---|
