@@ -15,12 +15,16 @@ public sealed class TrustedClock
     private static readonly TimeSpan Tolerance = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan OnlineInterval = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan OfflineRetry = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan HeldMaxUptime = TimeSpan.FromHours(12);
     private static readonly string[] TimeSources =
         ["https://www.microsoft.com/", "https://www.cloudflare.com/", "https://www.google.com/"];
 
     private readonly object _lock = new();
     private readonly Serilog.ILogger _logger;
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    // Short timeout: the check runs inside the monitor loop, and the internet may be off for hours
+    // (e.g. a filter that blocks it overnight). Offline, the service just keeps its own clock.
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
     private readonly ClockState _state;
 
     private DateTime _anchorUtc;
@@ -30,6 +34,12 @@ public sealed class TrustedClock
     private TimeSpan _seenDrift;         // PC clock minus this clock, as last handled
     private long _nextOnlineTick;        // when to check internet time next
     private bool _justWoke;              // the first check after sleep doesn't count as tampering
+    private bool _offline;               // last internet check failed: try just one source next time
+    private bool _anchorFromInternet;    // this clock was last set from internet time (so it's accurate)
+    private bool _verified;              // internet time has confirmed the clock since the service started
+    private DateTime? _heldStartUtc;     // last trusted time before this start, if the PC clock moved forward meanwhile
+    private long _heldStartTick;
+    private long _nextSaveTick;
 
     public TrustedClock(Serilog.ILogger logger)
     {
@@ -37,6 +47,25 @@ public sealed class TrustedClock
         _state = ClockStateFile.Load();
         _anchorUtc = DateTime.UtcNow;
         _anchorTick = Environment.TickCount64;
+
+        // After a restart, never start earlier than the last trusted time: moving the PC clock back
+        // while the PC was off doesn't work, even with no internet.
+        if (_state.LastTrustedUtc is { } last && _anchorUtc < last)
+        {
+            _logger.Warning("PC clock {Pc:u} is earlier than the last trusted time {Last:u}; using the last trusted time",
+                _anchorUtc, last);
+            _anchorUtc = last;
+            _seenDrift = DateTime.UtcNow - _anchorUtc;
+        }
+
+        // The PC clock moved forward while the service wasn't running (PC off, or restarted). That's
+        // normal, but the clock could also have been set forward in the BIOS. Until internet time confirms
+        // the clock, HeldNow also gives the time as if the PC had only just been switched off.
+        if (_state.LastTrustedUtc is { } prev && _anchorUtc - prev >= Tolerance)
+        {
+            _heldStartUtc = prev;
+            _heldStartTick = Environment.TickCount64;
+        }
 
         TimeZoneInfo.ClearCachedData();
         var local = TimeZoneInfo.Local;
@@ -58,6 +87,24 @@ public sealed class TrustedClock
     }
 
     public DateOnly Today => DateOnly.FromDateTime(Now);
+
+    // After a restart, until internet time confirms the clock (at most 12 hours): the last trusted
+    // time plus the time since the service started, in the saved time zone. Restricted users are
+    // limited by this time as well as by Now, so setting the clock forward while the PC is off
+    // (e.g. in the BIOS, during hours with no internet) doesn't end a lockout or start a new day.
+    public DateTime? HeldNow
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (_verified || _heldStartUtc is not { } start) return null;
+                var elapsedMs = Environment.TickCount64 - _heldStartTick;
+                if (elapsedMs > HeldMaxUptime.TotalMilliseconds) return null;
+                return TimeZoneInfo.ConvertTimeFromUtc(start.AddMilliseconds(elapsedMs), _zone);
+            }
+        }
+    }
 
     public bool IsTampered(string userSid, DateOnly today)
     {
@@ -94,11 +141,25 @@ public sealed class TrustedClock
 
             lock (_lock)
             {
+                // Once set from internet time, this clock stays within seconds of real time, so an
+                // "internet time" 2+ minutes away from it can't be real (e.g. a web filter's block page
+                // stamped with the PC's own clock). Ignore it and treat this check as offline.
+                if (internet is { } check && _anchorFromInternet && !wakeGrace
+                    && (check - UtcNow).Duration() >= Tolerance)
+                {
+                    _logger.Warning("Internet time {Net:u} disagrees with the service clock {Own:u}; ignoring it", check, UtcNow);
+                    internet = null;
+                }
+
                 if (internet is { } net)
                 {
                     // Internet time always wins. A jump only counts if the PC clock is now wrong;
                     // if it now matches internet time, Windows just corrected it.
                     Reanchor(net);
+                    _anchorFromInternet = true;
+                    if (!_verified && _heldStartUtc is not null)
+                        _logger.Information("Clock confirmed by internet time; the held clock is no longer used");
+                    _verified = true;
                     _nextOnlineTick = Environment.TickCount64 + (long)OnlineInterval.TotalMilliseconds;
                     penalize &= (DateTime.UtcNow - net).Duration() >= Tolerance;
                 }
@@ -106,7 +167,11 @@ public sealed class TrustedClock
                 {
                     _nextOnlineTick = Environment.TickCount64 + (long)OfflineRetry.TotalMilliseconds;
                     // Offline: keep this clock if a restricted user is on; otherwise accept the change.
-                    if (jumped && !penalize) Reanchor(DateTime.UtcNow);
+                    if (jumped && !penalize)
+                    {
+                        Reanchor(DateTime.UtcNow);
+                        _anchorFromInternet = false;
+                    }
                 }
                 _seenDrift = DateTime.UtcNow - UtcNow;
                 _justWoke = false;
@@ -176,8 +241,11 @@ public sealed class TrustedClock
         lock (_lock)
         {
             var today = Today.ToString("yyyy-MM-dd");
-            if (_state.Today == today) return;
+            var dayChanged = _state.Today != today;
+            if (!dayChanged && Environment.TickCount64 < _nextSaveTick) return;
             _state.Today = today;
+            _state.LastTrustedUtc = UtcNow;
+            _nextSaveTick = Environment.TickCount64 + (long)SaveInterval.TotalMilliseconds;
             SaveState();
         }
     }
@@ -190,7 +258,8 @@ public sealed class TrustedClock
 
     private async Task<DateTime?> GetInternetUtcAsync(CancellationToken ct)
     {
-        foreach (var url in TimeSources)
+        // While offline, try one source only, so the monitor loop isn't held up.
+        foreach (var url in _offline ? TimeSources.Take(1) : TimeSources)
         {
             try
             {
@@ -199,7 +268,11 @@ public sealed class TrustedClock
                 var sw = Stopwatch.StartNew();
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
                 if (response.Headers.Date is { } date)
+                {
+                    if (_offline) _logger.Information("Internet time available again");
+                    _offline = false;
                     return date.UtcDateTime + sw.Elapsed / 2;
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
@@ -207,6 +280,8 @@ public sealed class TrustedClock
                 _logger.Debug("Internet time from {Url} failed: {Message}", url, ex.Message);
             }
         }
+        if (!_offline) _logger.Information("Internet time unavailable; using the service's own clock");
+        _offline = true;
         return null;
     }
 

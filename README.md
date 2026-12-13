@@ -49,6 +49,7 @@ When a restricted user's daily time runs out or a lockout window starts:
 
 Other details:
 - The popup can't be closed. If it is killed, the service reopens it with the time that was left.
+- The countdown belongs to the **user**, not the sign-in, and is saved to disk: signing out and back in, or restarting the PC, continues it instead of starting a fresh 2 minutes. If it ran out in the meantime, the short full-screen countdown is shown.
 - **5 wrong passwords** block password entry for **10 minutes**
 - The check runs as soon as a user signs in or unlocks, so the popup has no delay
 - Timers use the system tick count, so changing the clock doesn't stretch extra time
@@ -64,9 +65,11 @@ Other details:
 ### Master Code (recovery)
 A master code can be compiled into your own build, so that if the admin password is forgotten you can still get in. It works anywhere the admin password is accepted (Admin UI and extra-time popup).
 
-- The code lives in `src/ParentalControl.Core/Security/MasterCode.local.cs`, which is **gitignored** and never committed
-- To set one up, copy `MasterCode.local.cs.template` to `MasterCode.local.cs` in the same folder and put your code in it
-- If the file is missing, as in the GitHub Actions release builds, the app has no master code and only the admin password works
+- Only a **salted PBKDF2-SHA256 hash** of the code is compiled in, so the code can't be read out of the program files (which every user can read)
+- The code itself lives in `installer/master-code.local`, a plain text file that is **gitignored** and read only by `build.ps1`
+- `build.ps1` hashes it into `MasterCode.Generated.local.cs` (also gitignored). A build can instead take a ready-made hash from the `PC_MASTER_CODE_HASH` environment variable, so the code itself is never needed there
+- Without either, the app has no master code and only the admin password works
+- Use a long code (12+ characters, mixed): the hash is slow to guess, but a short code can still be guessed eventually
 
 ### Clock Protection
 The service keeps its own clock, so changing the PC's clock or time zone can't end a lockout early or start a fresh day:
@@ -76,6 +79,12 @@ The service keeps its own clock, so changing the PC's clock or time zone can't e
 - **Caught changes:** if the PC clock moves more than 2 minutes, or the time zone or daylight saving setting changes, while a restricted user is signed in, that user is locked for the **rest of the day**. A parent can still give extra time with the admin password.
 - **Admins aren't affected:** changes made while only an admin is signed in (or nobody) carry no penalty. When online, restricted users' limits still follow the real time. When offline, the admin's new time is accepted, and a time zone change by an admin becomes the new saved zone.
 - **No false alarms:** if Windows corrects a wrong clock (it now matches internet time), or the clock moves while waking from sleep, that isn't counted as tampering
+- **Internet off at night** (e.g. a web filter that blocks it overnight): the service keeps its own clock and retries every 5 minutes with a short timeout, so enforcement isn't held up. Once set from internet time, the service ignores an "internet time" 2+ minutes away from its own clock (such as a block page stamped with the PC's clock).
+- **Clock changed while the PC is off:** the service saves the last trusted time every minute. After a restart, it never starts earlier than that. Until internet time confirms the clock (at most 12 hours), restricted users are also limited at the **held time**: the last trusted time plus the time since startup, as if the PC had only just been switched off. So setting the clock forward in the BIOS at 1:30 AM doesn't end a 1–9 AM lockout or start a new day. If the PC was really off for hours and starts with no internet, a restricted user may stay locked until the internet is back or a parent gives time.
+- A **BIOS password** is still recommended, so the BIOS clock and USB booting can't be changed at all
+
+### Safe Mode
+Normally Safe Mode would skip all limits, and it can be reached from the sign-in screen without a password. The installer registers the service to start in Safe Mode too. There it runs only a small guard: if a restricted user signs in, the PC restarts into normal Windows within a few seconds (and any "always start in Safe Mode" setting is cleared). Admins can still use Safe Mode as usual.
 
 ### Tracking Removed
 - The original **event/audit log** (logins, logouts, sleep/wake, forced logouts and so on) has been removed, and the `events` table is dropped from existing databases
@@ -213,8 +222,7 @@ ParentalControl/
 │   │   │   └── LockoutWindow.cs         # Lockout window (start, end, label)
 │   │   ├── Security/
 │   │   │   ├── AdminPassword.cs         # Password hash: set, verify, change
-│   │   │   ├── MasterCode.cs            # Master code hook (value comes from the .local.cs file)
-│   │   │   └── MasterCode.local.cs.template # Copy to MasterCode.local.cs (gitignored)
+│   │   │   └── MasterCode.cs            # Master code check (hash generated by build.ps1)
 │   │   ├── Platform/
 │   │   │   ├── SessionManager.cs        # WTS API wrapper (sessions, lock)
 │   │   │   └── NativeMethods.cs         # P/Invoke for wtsapi32.dll
@@ -231,6 +239,7 @@ ParentalControl/
 │       ├── SessionTracker.cs            # Active session tracking, usage counting
 │       ├── UsageMonitorWorker.cs        # Enforcement loop (popup → lock)
 │       ├── TrustedClock.cs              # Own clock + internet time + saved time zone, catches clock changes
+│       ├── SafeModeGuard.cs             # In Safe Mode: restarts the PC if a restricted user signs in
 │       ├── EnforcementState.cs          # Extra-time grants, popups, wrong-password block
 │       ├── GrantPipeServer.cs           # Named pipe that receives extra-time requests
 │       └── UserSessionLauncher.cs       # Starts the popup in the user's session
@@ -267,14 +276,13 @@ cd WindowsParentalControl
 
 ### Master Code (optional)
 
-To build with a master recovery code, copy the template and put your code in it:
+To build with a master recovery code, put the code (just the code, nothing else) in `installer\master-code.local`:
 
 ```powershell
-Copy-Item src\ParentalControl.Core\Security\MasterCode.local.cs.template `
-          src\ParentalControl.Core\Security\MasterCode.local.cs
+Set-Content -NoNewline installer\master-code.local "your-long-code-here"
 ```
 
-`*.local.cs` is in `.gitignore`, so the code never ends up on GitHub. Builds without the file simply have no master code.
+The file is in `.gitignore`, so the code never ends up on GitHub, and `build.ps1` compiles in only a hash of it. Builds without the file simply have no master code.
 
 ### Running in Development
 
@@ -391,7 +399,8 @@ The Admin UI and the Service both read/write the same SQLite database at `C:\Pro
 | `C:\Program Files\ParentalControl\service\` | Service binaries |
 | `C:\ProgramData\ParentalControl\data.db` | SQLite database |
 | `C:\ProgramData\ParentalControl\admin.hash` | Admin password hash |
-| `C:\ProgramData\ParentalControl\clock.json` | Saved time zone, the service's date, and today's clock-change locks |
+| `C:\ProgramData\ParentalControl\clock.json` | Saved time zone, the service's date, last trusted time, and today's clock-change locks |
+| `C:\ProgramData\ParentalControl\countdowns.json` | Today's popup countdown per user (so signing out doesn't reset it) |
 | `C:\ProgramData\ParentalControl\logs\` | Rolling log files (30-day retention) |
 
 ---

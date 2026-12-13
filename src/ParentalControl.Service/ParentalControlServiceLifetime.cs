@@ -45,6 +45,7 @@ public sealed class ParentalControlServiceLifetime : WindowsServiceLifetime
                     break;
                 case SessionChangeReason.SessionLogoff:
                     _sessionTracker.OnUserLogoff(changeDescription.SessionId);
+                    _state.ClearPrompt(changeDescription.SessionId);
                     break;
                 case SessionChangeReason.SessionLock:
                 case SessionChangeReason.ConsoleDisconnect:

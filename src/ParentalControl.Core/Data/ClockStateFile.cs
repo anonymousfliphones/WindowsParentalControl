@@ -11,6 +11,10 @@ public sealed class ClockState
     // The service's own idea of today's date (yyyy-MM-dd), so the Admin UI edits the same day.
     public string? Today { get; set; }
 
+    // The last time the service trusted (UTC), saved about once a minute. After a restart the
+    // service clock never starts earlier than this, even offline.
+    public DateTime? LastTrustedUtc { get; set; }
+
     // User SID -> day (yyyy-MM-dd) on which a clock or time zone change was caught.
     public Dictionary<string, string> TamperedDays { get; set; } = new();
 }
