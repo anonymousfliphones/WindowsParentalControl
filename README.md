@@ -93,6 +93,7 @@ Updates come from this repository's [GitHub Releases](https://github.com/anonymo
 - **Admins get a Windows notification:** when an admin signs in, a Windows notification "Parental Control update available" appears (and stays in the notification center for a day) with **Update now** and **Later**. Clicking the notification itself opens a small update window. If Windows notifications can't be shown, that window appears instead. Shown once per sign-in; kids' accounts never see it
 - **The Admin UI shows a banner** with an **Update now** button while an update is waiting
 - **Update now** asks the service (over its pipe, accepted from admin accounts only) to install it. The signature is checked again, the installer runs silently, and all settings and data are kept. The Admin UI closes during the update; open it again after about a minute
+- **Safe updates:** the installer first closes Parental Control's own windows (Admin UI, popups) in every session, stops the service (an update keeps the service and only refreshes its settings), replaces the files, then starts it. If an install fails or is cancelled, it starts the service again before exiting, so a failed update never leaves the PC unprotected
 - If GitHub can't be reached (e.g. the internet is off at night), it tries again in an hour
 - To publish an update: push a new version tag (e.g. `v1.5.0`). GitHub Actions builds the installer, signs it and creates the release (see [Releasing](#releasing))
 
