@@ -7,6 +7,17 @@ DatabaseManager.Initialize();
 var logger = LoggingConfig.CreateLogger("Service");
 logger.Information("Parental Control Service starting");
 
+// Safe Mode: Remote Desktop Services isn't running, so only the Safe Mode guard runs.
+if (SafeModeGuard.IsSafeMode)
+{
+    var safeBuilder = Host.CreateApplicationBuilder(args);
+    safeBuilder.Services.AddWindowsService(o => o.ServiceName = "ParentalControl.Service");
+    safeBuilder.Services.AddSingleton(logger);
+    safeBuilder.Services.AddHostedService<SafeModeGuard>();
+    safeBuilder.Build().Run();
+    return;
+}
+
 var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddSingleton(logger);

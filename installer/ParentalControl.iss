@@ -45,6 +45,11 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
 Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
     IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"
 
+[Registry]
+; Start the service in Safe Mode too. There it only restarts the PC if a restricted user signs in.
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\ParentalControl.Service"; ValueType: string; ValueName: ""; ValueData: "Service"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\SafeBoot\Network\ParentalControl.Service"; ValueType: string; ValueName: ""; ValueData: "Service"; Flags: uninsdeletekey
+
 [Run]
 Filename: "{app}\admin\{#MyAppExeName}"; Description: "Launch Parental Control"; Flags: nowait postinstall skipifsilent shellexec
 
