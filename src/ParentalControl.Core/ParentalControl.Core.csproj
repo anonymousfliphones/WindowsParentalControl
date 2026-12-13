@@ -5,8 +5,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The old plain-text master code file must never be compiled in; build.ps1 generates a hash instead. -->
+    <!-- Old master code files must never be compiled in (the master code now lives on the PC: master.hash). -->
     <Compile Remove="Security\MasterCode.local.cs" />
+    <Compile Remove="Security\MasterCode.Generated.local.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.25" />
