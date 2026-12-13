@@ -73,7 +73,7 @@ public partial class UserDetailViewModel : ObservableObject
             return;
         }
 
-        UsageRepository.SetMinutes(User.Id, DateOnly.FromDateTime(DateTime.Now), minutes);
+        UsageRepository.SetMinutes(User.Id, ClockStateFile.Today(), minutes);
         RefreshUser();
     }
 

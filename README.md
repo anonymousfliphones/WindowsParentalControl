@@ -49,6 +49,7 @@ When a restricted user's daily time runs out or a lockout window starts:
 
 Other details:
 - The popup can't be closed. If it is killed, the service reopens it with the time that was left.
+- The countdown belongs to the **user**, not the sign-in, and is saved to disk: signing out and back in, or restarting the PC, continues it instead of starting a fresh 2 minutes. If it ran out in the meantime, the short full-screen countdown is shown.
 - **5 wrong passwords** block password entry for **10 minutes**
 - The check runs as soon as a user signs in or unlocks, so the popup has no delay
 - Timers use the system tick count, so changing the clock doesn't stretch extra time
@@ -64,20 +65,46 @@ Other details:
 ### Master Code (recovery)
 A master code can be compiled into your own build, so that if the admin password is forgotten you can still get in. It works anywhere the admin password is accepted (Admin UI and extra-time popup).
 
-- The code lives in `src/ParentalControl.Core/Security/MasterCode.local.cs`, which is **gitignored** and never committed
-- To set one up, copy `MasterCode.local.cs.template` to `MasterCode.local.cs` in the same folder and put your code in it
-- If the file is missing, as in the GitHub Actions release builds, the app has no master code and only the admin password works
+- Only a **salted PBKDF2-SHA256 hash** of the code is compiled in, so the code can't be read out of the program files (which every user can read)
+- The code itself lives in `installer/master-code.local`, a plain text file that is **gitignored** and read only by `build.ps1`
+- `build.ps1` hashes it into `MasterCode.Generated.local.cs` (also gitignored). A build can instead take a ready-made hash from the `PC_MASTER_CODE_HASH` environment variable, so the code itself is never needed there
+- Without either, the app has no master code and only the admin password works
+- Use a long code (12+ characters, mixed): the hash is slow to guess, but a short code can still be guessed eventually
+
+### Clock Protection
+The service keeps its own clock, so changing the PC's clock or time zone can't end a lockout early or start a fresh day:
+- **Its own clock:** the service counts time with Windows' uptime counter, which the clock can't change, starting from a trusted point
+- **Internet time:** every 30 minutes, and right away whenever the PC clock jumps, it reads the real time from the `Date` header of an HTTPS response (microsoft.com, cloudflare.com or google.com) and corrects its clock. When offline, it keeps using its own clock and tries again every 5 minutes.
+- **Saved time zone:** limits and lockout windows use the time zone saved when the service first ran. Daylight saving switches **only at the zone's real switch times**. Changing the time zone, or turning daylight saving off, has no effect.
+- **Caught changes:** if the PC clock moves more than 2 minutes, or the time zone or daylight saving setting changes, while a restricted user is signed in, that user is locked for the **rest of the day**. A parent can still give extra time with the admin password.
+- **Admins aren't affected:** changes made while only an admin is signed in (or nobody) carry no penalty. When online, restricted users' limits still follow the real time. When offline, the admin's new time is accepted, and a time zone change by an admin becomes the new saved zone.
+- **No false alarms:** if Windows corrects a wrong clock (it now matches internet time), or the clock moves while waking from sleep, that isn't counted as tampering
+- **Internet off at night** (e.g. a web filter that blocks it overnight): the service keeps its own clock and retries every 5 minutes with a short timeout, so enforcement isn't held up. Once set from internet time, the service ignores an "internet time" 2+ minutes away from its own clock (such as a block page stamped with the PC's clock).
+- **Clock changed while the PC is off:** the service saves the last trusted time every minute. After a restart, it never starts earlier than that. Until internet time confirms the clock (at most 12 hours), restricted users are also limited at the **held time**: the last trusted time plus the time since startup, as if the PC had only just been switched off. So setting the clock forward in the BIOS at 1:30 AM doesn't end a 1–9 AM lockout or start a new day. If the PC was really off for hours and starts with no internet, a restricted user may stay locked until the internet is back or a parent gives time.
+- A **BIOS password** is still recommended, so the BIOS clock and USB booting can't be changed at all
+
+### Safe Mode
+Normally Safe Mode would skip all limits, and it can be reached from the sign-in screen without a password. The installer registers the service to start in Safe Mode too. There it runs only a small guard: if a restricted user signs in, the PC restarts into normal Windows within a few seconds (and any "always start in Safe Mode" setting is cleared). Admins can still use Safe Mode as usual.
+
+### Automatic Updates
+Installed PCs update themselves from this repository's [GitHub Releases](https://github.com/anonymousfliphones/WindowsParentalControl/releases):
+- A few minutes after the service starts, and then every 6 hours, it checks the latest release. If that release is newer than the installed version, it downloads `ParentalControlSetup.exe` into `C:\ProgramData\ParentalControl\update\` (SYSTEM and Administrators only)
+- **The update only runs if it's signed with the AFPDevs certificate.** Windows must confirm the signature is intact, and the signing certificate must be exactly the AFPDevs one (pinned by thumbprint in `UpdateVerifier.cs`). Anything else is deleted and never run.
+- It installs silently and keeps all settings and data. It waits while a restricted user is using the PC (for at most 24 hours), since the update briefly stops the service
+- If an install fails, the same version isn't retried for 24 hours. If GitHub can't be reached (e.g. the internet is off at night), it tries again in an hour
+- To publish an update: push a new version tag (e.g. `v1.5.0`). GitHub Actions builds the installer, signs it and creates the release (see [Releasing](#releasing))
 
 ### Tracking Removed
 - The original **event/audit log** (logins, logouts, sleep/wake, forced logouts and so on) has been removed, and the `events` table is dropped from existing databases
 - Only what enforcement needs is stored: users, limits, lockout windows, and **today's** minutes used
 
 ### Installer
-- **Self-contained**: the .NET 8 runtime is bundled, so it installs on any 64-bit Windows 10/11 PC with nothing else to download
+- **Self-contained**: the .NET 8 runtime is bundled, so it installs with nothing else to download
+- **Universal**: one installer for **64-bit, 32-bit and ARM64** Windows 10/11. It carries both a 64-bit and a 32-bit build and installs the one that fits (64-bit and ARM64 Windows 11 get the 64-bit build; 32-bit and ARM64 Windows 10 get the 32-bit one)
 - **License agreement page**: the user must accept the terms (`installer/license.txt`) before installing
 - **Opens the Admin UI automatically** when installation finishes, ready for first-run setup
-- Can be **code-signed as AFPDevs** (see [Code signing](#code-signing-optional)), so Windows shows AFPDevs instead of "Unknown Publisher"
-- Release builds are produced by GitHub Actions when a `v*` tag is pushed (`.github/workflows/release.yml`)
+- **Code-signed as AFPDevs** (see [Code signing](#code-signing-optional)), so Windows shows AFPDevs instead of "Unknown Publisher"
+- Release builds are produced and signed by GitHub Actions when a `v*` tag is pushed (`.github/workflows/release.yml`)
 
 ---
 
@@ -96,8 +123,7 @@ A master code can be compiled into your own build, so that if the admin password
 - Usage is counted only while the session is unlocked. Locked or disconnected time is not counted.
 
 ### Clock Tamper Detection
-- Detects when the system clock is set backwards (e.g., a user trying to gain extra screen time)
-- Immediately fills the restricted user's daily usage to their maximum allowed minutes, so they are locked for the rest of the day
+- See [Clock Protection](#clock-protection): the service uses its own clock and internet time, and a clock or time zone change while a restricted user is signed in locks them for the rest of the day
 
 ### Sleep/Wake Awareness
 - Usage tracking pauses when the system enters sleep mode
@@ -163,7 +189,7 @@ The Admin UI and the Service share the same SQLite database, and the Service rea
 | Service ↔ Popup IPC | Named pipe |
 | Installer | Inno Setup 6 |
 | Target Framework | .NET 8.0 (self-contained) |
-| Target OS | Windows (x64 only) |
+| Target OS | Windows 10/11: 64-bit, 32-bit and ARM64 (one universal installer) |
 
 ---
 
@@ -197,6 +223,7 @@ ParentalControl/
 │   │   │   ├── UserRepository.cs        # User CRUD
 │   │   │   ├── LimitRepository.cs       # Daily limit CRUD
 │   │   │   ├── LockoutWindowRepository.cs # Lockout window CRUD
+│   │   │   ├── ClockStateFile.cs        # Saved time zone, today's date, clock-change locks (clock.json)
 │   │   │   └── UsageRepository.cs       # Today's usage
 │   │   ├── Models/
 │   │   │   ├── User.cs                  # User model (Id, Sid, Username, IsRestricted)
@@ -204,8 +231,7 @@ ParentalControl/
 │   │   │   └── LockoutWindow.cs         # Lockout window (start, end, label)
 │   │   ├── Security/
 │   │   │   ├── AdminPassword.cs         # Password hash: set, verify, change
-│   │   │   ├── MasterCode.cs            # Master code hook (value comes from the .local.cs file)
-│   │   │   └── MasterCode.local.cs.template # Copy to MasterCode.local.cs (gitignored)
+│   │   │   └── MasterCode.cs            # Master code check (hash generated by build.ps1)
 │   │   ├── Platform/
 │   │   │   ├── SessionManager.cs        # WTS API wrapper (sessions, lock)
 │   │   │   └── NativeMethods.cs         # P/Invoke for wtsapi32.dll
@@ -221,8 +247,12 @@ ParentalControl/
 │       ├── ParentalControlServiceLifetime.cs  # Logon/lock/unlock & power event handlers
 │       ├── SessionTracker.cs            # Active session tracking, usage counting
 │       ├── UsageMonitorWorker.cs        # Enforcement loop (popup → lock)
+│       ├── TrustedClock.cs              # Own clock + internet time + saved time zone, catches clock changes
+│       ├── SafeModeGuard.cs             # In Safe Mode: restarts the PC if a restricted user signs in
 │       ├── EnforcementState.cs          # Extra-time grants, popups, wrong-password block
 │       ├── GrantPipeServer.cs           # Named pipe that receives extra-time requests
+│       ├── UpdateWorker.cs              # Auto-update from GitHub Releases
+│       ├── UpdateVerifier.cs            # Only runs updates signed with the AFPDevs certificate
 │       └── UserSessionLauncher.cs       # Starts the popup in the user's session
 │
 ├── installer/
@@ -244,7 +274,7 @@ ParentalControl/
 
 ### Prerequisites
 
-- **Windows 10/11** (x64)
+- **Windows 10/11** (to build; the installer runs on 64-bit, 32-bit and ARM64 Windows)
 - **.NET 8 SDK** (only to build; the installer doesn't need it): [Download](https://dotnet.microsoft.com/download/dotnet/8.0)
 - **Inno Setup 6** (for building the installer): [Download](https://jrsoftware.org/isdownload.php)
 
@@ -257,14 +287,13 @@ cd WindowsParentalControl
 
 ### Master Code (optional)
 
-To build with a master recovery code, copy the template and put your code in it:
+To build with a master recovery code, put the code (just the code, nothing else) in `installer\master-code.local`:
 
 ```powershell
-Copy-Item src\ParentalControl.Core\Security\MasterCode.local.cs.template `
-          src\ParentalControl.Core\Security\MasterCode.local.cs
+Set-Content -NoNewline installer\master-code.local "your-long-code-here"
 ```
 
-`*.local.cs` is in `.gitignore`, so the code never ends up on GitHub. Builds without the file simply have no master code.
+The file is in `.gitignore`, so the code never ends up on GitHub, and `build.ps1` compiles in only a hash of it. Builds without the file simply have no master code.
 
 ### Running in Development
 
@@ -284,7 +313,7 @@ dotnet run --project src/ParentalControl.Service
 
 ### Building the Installer
 
-The `build.ps1` script publishes the Service, Admin UI and Prompt as self-contained win-x64 binaries and then invokes Inno Setup to create the installer:
+The `build.ps1` script publishes the Service, Admin UI and Prompt as self-contained **win-x64 and win-x86** binaries and then invokes Inno Setup to create one universal installer:
 
 ```powershell
 .\build.ps1
@@ -311,9 +340,8 @@ powershell.exe -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 The build produces:
-- `publish/service/`: self-contained service binaries
-- `publish/admin/`: self-contained admin UI and extra-time popup binaries
-- `installer/Output/ParentalControlSetup.exe`: the installer
+- `publish/x64/` and `publish/x86/`: self-contained 64-bit and 32-bit builds (`service/` and `admin/`, the admin folder also holding the extra-time popup)
+- `installer/Output/ParentalControlSetup.exe`: the universal installer
 
 ### Code Signing (optional)
 
@@ -323,7 +351,23 @@ The build produces:
 - `installer/AFPDevs-codesign.password.local`: the PFX password (gitignored)
 - `signtool.exe` from the Windows SDK
 
-If any are missing, the build still works but is unsigned. The certificate is self-signed, so a PC shows AFPDevs as the publisher only after `installer/AFPDevs-codesign.cer` is imported into its **Trusted Root Certification Authorities** and **Trusted Publishers** stores. GitHub release builds are unsigned.
+If any are missing, the build still works but is unsigned (pass `-RequireSigning` to make that an error). `signtool.exe` is found automatically in any installed Windows SDK.
+
+The certificate is self-signed, RSA 4096, valid until **December 10, 2126**. A PC shows AFPDevs as the publisher only after `installer/AFPDevs-codesign.cer` is imported into its **Trusted Root Certification Authorities** and **Trusted Publishers** stores. The updater doesn't need that: it checks the certificate's thumbprint itself.
+
+> If the certificate is ever replaced, installed PCs will reject updates signed with the new one. Ship a release signed with the **old** certificate that pins the new thumbprint first.
+
+### Releasing
+
+GitHub Actions builds, signs and publishes a release when a `v*` tag is pushed. It needs three repository secrets (**Settings → Secrets and variables → Actions**):
+
+| Secret | Contents |
+|---|---|
+| `SIGNING_PFX_BASE64` | `installer/AFPDevs-codesign.pfx`, base64-encoded |
+| `SIGNING_PFX_PASSWORD` | The PFX password |
+| `PC_MASTER_CODE_HASH` | Output of `.\build.ps1 -MasterCodeHashOnly` (a hash; the code itself is never stored on GitHub) |
+
+The version comes from the tag (`v1.5.0` → 1.5.0). Local builds use the latest tag unless `-Version` is given.
 
 ### Installing
 
@@ -333,7 +377,7 @@ Run `ParentalControlSetup.exe` as administrator. The installer will:
 2. Install files to `C:\Program Files\ParentalControl\`
 3. Register and start the `ParentalControl.Service` Windows Service (auto-start, runs as LocalSystem)
 4. Configure automatic service restart on failure (10s, 30s, 60s intervals)
-5. Create Start Menu and Desktop shortcuts for the Admin UI
+5. Create Start Menu and Desktop shortcuts for the Admin UI **for the admin running the installer only**, so kids' accounts don't show the app (shortcuts from older versions on the all-users desktop/Start menu are removed)
 6. Open the Admin UI, which asks you to create the admin password
 
 ### Uninstalling
@@ -353,7 +397,7 @@ Uninstall **Parental Control** from **Settings → Apps → Installed apps** (or
 
 1. **Startup**: the service initializes the SQLite database, recovers any existing active sessions, and starts the monitoring loop.
 2. **Sign-in / Unlock**: the session is tracked and checked right away. If the user is restricted, the extra-time popup appears without delay.
-3. **Monitoring Loop**: every 5 seconds, the service adds the time used by each unlocked session and checks the user's daily limit and lockout windows. If the user is restricted and has no extra time left, the popup is shown. When its countdown ends, the session is locked.
+3. **Monitoring Loop**: every 5 seconds, the service checks the clock and time zone (see [Clock Protection](#clock-protection)), adds the time used by each unlocked session and checks the user's daily limit and lockout windows. If the user is restricted and has no extra time left, the popup is shown. When its countdown ends, the session is locked.
 4. **Extra Time**: the popup sends the minutes and password over the named pipe. If the password (or master code) is right, the user gets that many minutes before the popup comes back.
 5. **Lock / Sign-out**: when a session is locked, disconnected or signed out, its time is saved and counting stops until it's unlocked.
 6. **Sleep/Wake**: on system sleep, all session times are flushed and tracking pauses. On wake, tracking resumes without counting sleep time.
@@ -381,6 +425,8 @@ The Admin UI and the Service both read/write the same SQLite database at `C:\Pro
 | `C:\Program Files\ParentalControl\service\` | Service binaries |
 | `C:\ProgramData\ParentalControl\data.db` | SQLite database |
 | `C:\ProgramData\ParentalControl\admin.hash` | Admin password hash |
+| `C:\ProgramData\ParentalControl\clock.json` | Saved time zone, the service's date, last trusted time, and today's clock-change locks |
+| `C:\ProgramData\ParentalControl\countdowns.json` | Today's popup countdown per user (so signing out doesn't reset it) |
 | `C:\ProgramData\ParentalControl\logs\` | Rolling log files (30-day retention) |
 
 ---

@@ -38,3 +38,8 @@ installer/Output/
 # Code signing private key and its password — never commit these
 installer/AFPDevs-codesign.pfx
 *.password.local
+
+# Master code (plain text, read only by build.ps1; only a hash is compiled in)
+installer/master-code.local
+installer/*.pfx
+installer/*-2036.cer

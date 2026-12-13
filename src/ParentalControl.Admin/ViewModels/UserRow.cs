@@ -71,6 +71,6 @@ public partial class UserRow : ObservableObject
     {
         WindowCount = LockoutWindowRepository.GetByUserId(Id).Count;
         DailyMinutes = LimitRepository.GetByUserId(Id)?.DailyMinutes;
-        TodayMinutesUsed = UsageRepository.GetMinutes(Id, DateOnly.FromDateTime(DateTime.Now));
+        TodayMinutesUsed = UsageRepository.GetMinutes(Id, ClockStateFile.Today());
     }
 }

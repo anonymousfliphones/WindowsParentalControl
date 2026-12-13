@@ -19,7 +19,7 @@ public static class AdminPassword
     // Accepts the stored admin password or the baked-in master code.
     public static bool Verify(string input)
     {
-        if (MasterCode.Value is not null && input == MasterCode.Value)
+        if (MasterCode.Matches(input))
             return true;
         if (!IsSet()) return false;
         return File.ReadAllText(HashFile).Trim() == Hash(input);
