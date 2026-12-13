@@ -76,6 +76,9 @@ Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\SafeBoot\Network\ParentalC
 Filename: "{app}\admin\{#MyAppExeName}"; Description: "Launch Parental Control"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]
+; Close our windows (Admin UI, popups) in every session so their files aren't locked
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ParentalControl.Admin.exe /IM ParentalControl.Prompt.exe"; \
+    RunOnceId: "CloseApps"; Flags: runhidden waituntilterminated
 ; Stop and delete the service before files are removed
 Filename: "sc"; Parameters: "stop {#ServiceName}"; \
     RunOnceId: "StopService"; Flags: runhidden waituntilterminated
@@ -91,83 +94,89 @@ Type: filesandordirs; Name: "C:\ProgramData\ParentalControl"
 Type: filesandordirs; Name: "{app}"
 
 [Code]
-function ServiceExists(): Boolean;
+var
+    InstallFinished: Boolean;      // files copied and service configured
+    ServiceStoppedBySetup: Boolean;
+
+function RunHidden(const FileName, Params: String): Integer;
 var
     ResultCode: Integer;
 begin
-    Result := Exec('sc', ExpandConstant('query {#ServiceName}'),
-                   '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
-              and (ResultCode = 0);
+    if Exec(FileName, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+        Result := ResultCode
+    else
+        Result := -1;
+    Log(Format('%s %s -> %d', [FileName, Params, Result]));
 end;
 
-procedure StopAndDeleteService();
-var
-    ResultCode: Integer;
+function ServiceExists(): Boolean;
 begin
-    Exec('sc', ExpandConstant('stop {#ServiceName}'),
-         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Sleep(2000);
-    Exec('sc', ExpandConstant('delete {#ServiceName}'),
-         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Result := RunHidden(ExpandConstant('{sys}\sc.exe'), 'query {#ServiceName}') = 0;
+end;
+
+// Closes Parental Control's own windows (Admin UI, popups, update notice) in every session. Windows
+// can't close them for a silent update running as SYSTEM ("session mismatch"), and one left open keeps
+// files locked, which made an update roll back.
+procedure CloseOurPrograms();
+begin
+    RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ParentalControl.Admin.exe /IM ParentalControl.Prompt.exe');
+end;
+
+procedure SetFailureActions();
+begin
+    // Restart on failure (10s, 30s, 60s)
+    RunHidden(ExpandConstant('{sys}\sc.exe'),
+        'failure {#ServiceName} reset= 86400 actions= restart/10000/restart/30000/restart/60000');
+end;
+
+procedure StopService();
+begin
+    // No automatic restart while files are being replaced; set again afterwards.
+    RunHidden(ExpandConstant('{sys}\sc.exe'), 'failure {#ServiceName} reset= 0 actions= ""');
+    RunHidden(ExpandConstant('{sys}\net.exe'), 'stop {#ServiceName}');   // waits until it has stopped
+    RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#ServiceExeName}');  // only if it hung
     Sleep(1000);
 end;
 
-procedure CreateService();
+// Updates keep the existing service (only its settings are refreshed); a fresh install creates it.
+procedure ConfigureService();
 var
-    ResultCode: Integer;
     BinPath: String;
 begin
     BinPath := ExpandConstant('"{app}\service\{#ServiceExeName}"');
+    if ServiceExists() then
+        RunHidden(ExpandConstant('{sys}\sc.exe'), ExpandConstant('config {#ServiceName}')
+            + ' binPath= ' + BinPath + ' start= auto obj= LocalSystem DisplayName= "Parental Control Service"')
+    else
+        RunHidden(ExpandConstant('{sys}\sc.exe'), ExpandConstant('create {#ServiceName}')
+            + ' binPath= ' + BinPath + ' start= auto obj= LocalSystem DisplayName= "Parental Control Service"');
 
-    Exec('sc', ExpandConstant('create {#ServiceName}')
-         + ' binPath= ' + BinPath
-         + ' start= auto'
-         + ' obj= LocalSystem'
-         + ' DisplayName= "Parental Control Service"',
-         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-
-    // Set description
-    Exec('sc', ExpandConstant('description {#ServiceName}')
-         + ' "Monitors and enforces parental control time limits."',
-         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-
-    // Configure service to restart on failure (10s, 30s, 60s)
-    Exec('sc', ExpandConstant('failure {#ServiceName}')
-         + ' reset= 86400 actions= restart/10000/restart/30000/restart/60000',
-         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    RunHidden(ExpandConstant('{sys}\sc.exe'), ExpandConstant('description {#ServiceName}')
+        + ' "Monitors and enforces parental control time limits."');
+    SetFailureActions();
 end;
 
-procedure StartService();
+procedure StartService(ShowError: Boolean);
 var
-    ResultCode: Integer;
-    Retries: Integer;
+    Retries, Code: Integer;
     Started: Boolean;
 begin
     Started := False;
-    Sleep(2000);  // Let SCM finish registering the service
+    Sleep(1000);  // let SCM settle
 
     for Retries := 1 to 3 do
     begin
-        Log(Format('StartService: attempt %d of 3', [Retries]));
-        if Exec('sc', ExpandConstant('start {#ServiceName}'),
-                '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+        Code := RunHidden(ExpandConstant('{sys}\sc.exe'), 'start {#ServiceName}');
+        if (Code = 0) or (Code = 1056) then  // 1056 = already running
         begin
-            if (ResultCode = 0) or (ResultCode = 1056) then  // 1056 = already running
-            begin
-                Log('StartService: service started successfully');
-                Started := True;
-                Break;
-            end;
-            Log(Format('StartService: sc start returned %d', [ResultCode]));
-        end
-        else
-            Log('StartService: Exec call itself failed');
-
+            Started := True;
+            Break;
+        end;
         if Retries < 3 then
-            Sleep(1000 + Retries * 1000);  // Escalating: 2s, 3s
+            Sleep(1000 + Retries * 1000);  // 2s, 3s
     end;
 
-    if not Started then
+    if (not Started) and ShowError then
         MsgBox('The Parental Control service could not be started automatically. '
                + 'It will start after the next reboot, or you can start it manually '
                + 'from the Services console (services.msc).',
@@ -178,14 +187,34 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
     if CurStep = ssInstall then
     begin
-        // Before files are copied: stop existing service so files are not locked
+        // Before files are copied: close our windows and stop the service so no file is locked.
+        CloseOurPrograms();
         if ServiceExists() then
-            StopAndDeleteService();
+        begin
+            StopService();
+            ServiceStoppedBySetup := True;
+        end;
+        CloseOurPrograms();  // in case the service opened a popup just before it stopped
     end
     else if CurStep = ssPostInstall then
     begin
-        // After files are copied: create and start the service
-        CreateService();
-        StartService();
+        ConfigureService();
+        StartService(True);
+        InstallFinished := True;
+    end;
+end;
+
+// Safety net: if setup stopped the service and then failed or was cancelled, start the service again,
+// so a failed update never leaves the PC unprotected.
+procedure DeinitializeSetup();
+begin
+    if ServiceStoppedBySetup and (not InstallFinished) then
+    begin
+        Log('Setup did not finish: starting the existing service again.');
+        if ServiceExists() then
+        begin
+            SetFailureActions();
+            StartService(False);
+        end;
     end;
 end;

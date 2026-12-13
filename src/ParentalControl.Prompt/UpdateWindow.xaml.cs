@@ -40,7 +40,8 @@ public partial class UpdateWindow : Window
         if (response == "OK")
         {
             MessageText.Text = "Updating now. Parental Control will restart by itself in about a minute.";
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+            // Close quickly: the installer replaces this program's files.
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             timer.Tick += (_, _) => { timer.Stop(); Close(); };
             timer.Start();
             return;
