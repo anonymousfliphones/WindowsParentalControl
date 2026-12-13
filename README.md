@@ -86,12 +86,14 @@ The service keeps its own clock, so changing the PC's clock or time zone can't e
 ### Safe Mode
 Normally Safe Mode would skip all limits, and it can be reached from the sign-in screen without a password. The installer registers the service to start in Safe Mode too. There it runs only a small guard: if a restricted user signs in, the PC restarts into normal Windows within a few seconds (and any "always start in Safe Mode" setting is cleared). Admins can still use Safe Mode as usual.
 
-### Automatic Updates
-Installed PCs update themselves from this repository's [GitHub Releases](https://github.com/anonymousfliphones/WindowsParentalControl/releases):
-- A few minutes after the service starts, and then every 6 hours, it checks the latest release. If that release is newer than the installed version, it downloads `ParentalControlSetup.exe` into `C:\ProgramData\ParentalControl\update\` (SYSTEM and Administrators only)
-- **The update only runs if it's signed with the AFPDevs certificate.** Windows must confirm the signature is intact, and the signing certificate must be exactly the AFPDevs one (pinned by thumbprint in `UpdateVerifier.cs`). Anything else is deleted and never run.
-- It installs silently and keeps all settings and data. It waits while a restricted user is using the PC (for at most 24 hours), since the update briefly stops the service
-- If an install fails, the same version isn't retried for 24 hours. If GitHub can't be reached (e.g. the internet is off at night), it tries again in an hour
+### Updates (you choose when)
+Updates come from this repository's [GitHub Releases](https://github.com/anonymousfliphones/WindowsParentalControl/releases), but **nothing is installed until an admin says so**:
+- A few minutes after the service starts, and then every 6 hours, it checks the latest release. If it's newer than the installed version, it downloads `ParentalControlSetup.exe` into `C:\ProgramData\ParentalControl\update\` (SYSTEM and Administrators only)
+- **It is only kept if it's signed with the AFPDevs certificate.** Windows must confirm the signature is intact, and the signing certificate must be exactly the AFPDevs one (pinned by thumbprint in `UpdateVerifier.cs`). Anything else is deleted
+- **Admins get a notification:** when an admin signs in, a small "Update available" notice appears in the bottom-right corner with **Update now** and **Later**. *Later* hides it until the next sign-in. Kids' accounts never see it
+- **The Admin UI shows a banner** with an **Update now** button while an update is waiting
+- **Update now** asks the service (over its pipe, accepted from admin accounts only) to install it. The signature is checked again, the installer runs silently, and all settings and data are kept. The Admin UI closes during the update; open it again after about a minute
+- If GitHub can't be reached (e.g. the internet is off at night), it tries again in an hour
 - To publish an update: push a new version tag (e.g. `v1.5.0`). GitHub Actions builds the installer, signs it and creates the release (see [Releasing](#releasing))
 
 ### Tracking Removed
@@ -238,9 +240,10 @@ ParentalControl/
 │   │   └── Logging/
 │   │       └── LoggingConfig.cs         # Serilog configuration
 │   │
-│   ├── ParentalControl.Prompt/          # Extra-time popup (runs on the user's desktop)
-│   │   ├── App.xaml(.cs)                # Reads --reason, --seconds, --fullscreen
-│   │   └── PromptWindow.xaml(.cs)       # Countdown, minutes, password, sends request to the service
+│   ├── ParentalControl.Prompt/          # Popups shown on the user's desktop
+│   │   ├── App.xaml(.cs)                # Reads --reason, --seconds, --fullscreen, --update
+│   │   ├── PromptWindow.xaml(.cs)       # Time's up: countdown, minutes, password, sends request to the service
+│   │   └── UpdateWindow.xaml(.cs)       # "Update available" notice for admins
 │   │
 │   └── ParentalControl.Service/         # Windows Service
 │       ├── Program.cs                   # Host setup, DI registration
@@ -251,7 +254,8 @@ ParentalControl/
 │       ├── SafeModeGuard.cs             # In Safe Mode: restarts the PC if a restricted user signs in
 │       ├── EnforcementState.cs          # Extra-time grants, popups, wrong-password block
 │       ├── GrantPipeServer.cs           # Named pipe that receives extra-time requests
-│       ├── UpdateWorker.cs              # Auto-update from GitHub Releases
+│       ├── UpdateWorker.cs              # Downloads + verifies updates, notifies admins, installs on request
+│       ├── LocalAdmins.cs               # Which users are in the Administrators group
 │       ├── UpdateVerifier.cs            # Only runs updates signed with the AFPDevs certificate
 │       └── UserSessionLauncher.cs       # Starts the popup in the user's session
 │

@@ -12,15 +12,24 @@ public static class UserSessionLauncher
 
     public static int LaunchPrompt(int sessionId, string reason, int seconds, bool fullscreen, Serilog.ILogger logger)
     {
+        var safeReason = reason.Replace("\"", "'");
+        var args = $"--seconds {seconds} --reason \"{safeReason}\"" + (fullscreen ? " --fullscreen" : "");
+        return Launch(sessionId, args, logger);
+    }
+
+    // The "update available" notification, shown to admins.
+    public static int LaunchUpdateNotice(int sessionId, string version, Serilog.ILogger logger) =>
+        Launch(sessionId, $"--update {version}", logger);
+
+    private static int Launch(int sessionId, string arguments, Serilog.ILogger logger)
+    {
         if (!File.Exists(PromptExe))
         {
             logger.Error("Prompt not found at {Path}", PromptExe);
             return 0;
         }
 
-        var safeReason = reason.Replace("\"", "'");
-        var cmd = new StringBuilder($"\"{PromptExe}\" --seconds {seconds} --reason \"{safeReason}\"");
-        if (fullscreen) cmd.Append(" --fullscreen");
+        var cmd = new StringBuilder($"\"{PromptExe}\" {arguments}");
 
         IntPtr userToken = IntPtr.Zero, primaryToken = IntPtr.Zero, env = IntPtr.Zero;
         try
@@ -49,7 +58,7 @@ public static class UserSessionLauncher
 
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
-            logger.Information("Prompt shown in session {SessionId} (pid {Pid}, {Seconds}s)", sessionId, pi.dwProcessId, seconds);
+            logger.Information("Prompt shown in session {SessionId} (pid {Pid}): {Arguments}", sessionId, pi.dwProcessId, arguments);
             return pi.dwProcessId;
         }
         finally

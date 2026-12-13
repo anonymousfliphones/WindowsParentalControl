@@ -3,23 +3,28 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
+using ParentalControl.Core.Platform;
 using ParentalControl.Core.Security;
 
 namespace ParentalControl.Service;
 
-// Receives "minutes\npassword\n" from the prompt and answers "OK" or "FAIL <message>".
+// Receives two lines and answers "OK" or "FAIL <message>":
+// - "minutes / password" from the time's-up popup: give extra time
+// - "UPDATE / (empty)" from the update notice or the Admin UI: install the waiting update (admins only)
 public sealed class GrantPipeServer : BackgroundService
 {
     public const string PipeName = "ParentalControl.Grant";
 
     private readonly SessionTracker _sessionTracker;
     private readonly EnforcementState _state;
+    private readonly UpdateWorker _updates;
     private readonly Serilog.ILogger _logger;
 
-    public GrantPipeServer(SessionTracker sessionTracker, EnforcementState state, Serilog.ILogger logger)
+    public GrantPipeServer(SessionTracker sessionTracker, EnforcementState state, UpdateWorker updates, Serilog.ILogger logger)
     {
         _sessionTracker = sessionTracker;
         _state = state;
+        _updates = updates;
         _logger = logger;
     }
 
@@ -70,10 +75,24 @@ public sealed class GrantPipeServer : BackgroundService
         string response;
         if (!GetNamedPipeClientSessionId(server.SafePipeHandle, out var clientSession))
             response = "FAIL Could not identify the session.";
+        else if (minutesLine == "UPDATE")
+            response = RequestUpdate((int)clientSession);
         else
             response = await TryGrantAsync((int)clientSession, minutesLine, password, timeout.Token);
 
         await writer.WriteLineAsync(response);
+    }
+
+    // Only from a session whose user is in the Administrators group.
+    private string RequestUpdate(int sessionId)
+    {
+        var sid = SessionManager.GetSessionUserSid(sessionId);
+        if (sid is null || !LocalAdmins.IsAdmin(sid))
+        {
+            _logger.Warning("Update install requested from a non-admin session {SessionId}; refused", sessionId);
+            return "FAIL Only an administrator can install updates.";
+        }
+        return _updates.RequestInstall();
     }
 
     private async Task<string> TryGrantAsync(int sessionId, string? minutesLine, string password, CancellationToken ct)
