@@ -1,8 +1,8 @@
-# Parental Control for Windows
+﻿# Parental Control for Windows
 
 > **Vibe Coded Disclaimer**
 >
-> This application was entirely vibe coded using **Claude Code with Claude Opus 4.6 (High)** and should be treated as such. The code was generated through conversational AI-assisted development — no line was hand-written. While functional and tested on the developer's machine, it has not undergone formal code review, security audit, or extensive QA. Use at your own discretion, review the source before deploying in any sensitive environment, and expect rough edges.
+> This application was entirely vibe coded using **Claude Code with Claude Opus 4.6 (High)** and should be treated as such. The code was generated through conversational AI-assisted development â€” no line was hand-written. While functional and tested on the developer's machine, it has not undergone formal code review, security audit, or extensive QA. Use at your own discretion, review the source before deploying in any sensitive environment, and expect rough edges.
 
 > **About this fork**
 >
@@ -27,10 +27,10 @@ Parental Control is a **Windows desktop application** that lets administrators e
 ## What's New in This Fork
 
 ### Multiple Lockout Windows
-- Add **as many lockout windows as you want** per user (e.g. 1:00 AM – 9:00 AM for night-time, 3:00 PM – 4:00 PM for homework)
+- Add **as many lockout windows as you want** per user (e.g. 1:00 AM â€“ 9:00 AM for night-time, 3:00 PM â€“ 4:00 PM for homework)
 - Each window can have an optional **label** (e.g. "Bedtime", "Homework")
 - Times are shown in **12-hour AM/PM** format
-- Windows that cross midnight (e.g. 10:00 PM – 7:00 AM) work as expected
+- Windows that cross midnight (e.g. 10:00 PM â€“ 7:00 AM) work as expected
 - Add or delete windows one at a time, or remove them all at once
 - This replaces the original single "allowed hours" schedule
 
@@ -42,7 +42,7 @@ Parental Control is a **Windows desktop application** that lets administrators e
 ### Extra-Time Popup (instead of sign-out)
 When a restricted user's daily time runs out or a lockout window starts:
 1. A popup appears **immediately** on the user's screen, explaining why (e.g. *"The computer is locked from 1:00 AM to 9:00 AM (Bedtime)."*)
-2. It counts down **2 minutes** ("Locking in 1:59…") so the user can save their work
+2. It counts down **2 minutes** ("Locking in 1:59â€¦") so the user can save their work
 3. A parent can choose **15 / 30 / 60 / 120 minutes** or type a number, enter the **admin password**, and click to give extra time. The session stays unlocked for that long.
 4. If no time is given, the session is **locked** (not signed out). All apps and documents stay open.
 5. When the user signs back in while still restricted, the popup appears again, this time **full screen** with a **30-second** countdown, so unlocking again doesn't give 2 more free minutes
@@ -58,7 +58,7 @@ Other details:
 - **First launch:** a welcome screen asks you to create the admin password before anything else
 - **Every launch** after that asks for the admin password
 - **Eye icon** on password fields to show or hide what you type
-- **Settings (gear icon) → Change admin password**: you must enter the current password first
+- **Settings (gear icon) â†’ Change admin password**: you must enter the current password first
 - The password is stored only as a SHA-256 hash in `C:\ProgramData\ParentalControl\admin.hash` (folder limited to SYSTEM and Administrators)
 - The same password is used in the extra-time popup
 
@@ -80,7 +80,7 @@ The service keeps its own clock, so changing the PC's clock or time zone can't e
 - **Admins aren't affected:** changes made while only an admin is signed in (or nobody) carry no penalty. When online, restricted users' limits still follow the real time. When offline, the admin's new time is accepted, and a time zone change by an admin becomes the new saved zone.
 - **No false alarms:** if Windows corrects a wrong clock (it now matches internet time), or the clock moves while waking from sleep, that isn't counted as tampering
 - **Internet off at night** (e.g. a web filter that blocks it overnight): the service keeps its own clock and retries every 5 minutes with a short timeout, so enforcement isn't held up. Once set from internet time, the service ignores an "internet time" 2+ minutes away from its own clock (such as a block page stamped with the PC's clock).
-- **Clock changed while the PC is off:** the service saves the last trusted time every minute. After a restart, it never starts earlier than that. Until internet time confirms the clock (at most 12 hours), restricted users are also limited at the **held time**: the last trusted time plus the time since startup, as if the PC had only just been switched off. So setting the clock forward in the BIOS at 1:30 AM doesn't end a 1–9 AM lockout or start a new day. If the PC was really off for hours and starts with no internet, a restricted user may stay locked until the internet is back or a parent gives time.
+- **Clock changed while the PC is off:** the service saves the last trusted time every minute. After a restart, it never starts earlier than that. Until internet time confirms the clock (at most 12 hours), restricted users are also limited at the **held time**: the last trusted time plus the time since startup, as if the PC had only just been switched off. So setting the clock forward in the BIOS at 1:30 AM doesn't end a 1â€“9 AM lockout or start a new day. If the PC was really off for hours and starts with no internet, a restricted user may stay locked until the internet is back or a parent gives time.
 - A **BIOS password** is still recommended, so the BIOS clock and USB booting can't be changed at all
 
 ### Safe Mode
@@ -90,7 +90,7 @@ Normally Safe Mode would skip all limits, and it can be reached from the sign-in
 Updates come from this repository's [GitHub Releases](https://github.com/anonymousfliphones/WindowsParentalControl/releases), but **nothing is installed until an admin says so**:
 - A few minutes after the service starts, and then every 6 hours, it checks the latest release. If it's newer than the installed version, it downloads `ParentalControlSetup.exe` into `C:\ProgramData\ParentalControl\update\` (SYSTEM and Administrators only)
 - **It is only kept if it's signed with the AFPDevs certificate.** Windows must confirm the signature is intact, and the signing certificate must be exactly the AFPDevs one (pinned by thumbprint in `UpdateVerifier.cs`). Anything else is deleted
-- **Admins get a notification:** when an admin signs in, a small "Update available" notice appears in the bottom-right corner with **Update now** and **Later**. *Later* hides it until the next sign-in. Kids' accounts never see it
+- **Admins get a Windows notification:** when an admin signs in, a Windows notification "Parental Control update available" appears (and stays in the notification center for a day) with **Update now** and **Later**. Clicking the notification itself opens a small update window. If Windows notifications can't be shown, that window appears instead. Shown once per sign-in; kids' accounts never see it
 - **The Admin UI shows a banner** with an **Update now** button while an update is waiting
 - **Update now** asks the service (over its pipe, accepted from admin accounts only) to install it. The signature is checked again, the installer runs silently, and all settings and data are kept. The Admin UI closes during the update; open it again after about a minute
 - If GitHub can't be reached (e.g. the internet is off at night), it tries again in an hour
@@ -116,7 +116,7 @@ Updates come from this repository's [GitHub Releases](https://github.com/anonymo
 - Automatically discovers all local Windows user accounts
 - Filters out built-in system accounts (DefaultAccount, WDAGUtilityAccount, Guest)
 - Distinguishes between standard users and administrators
-- Administrator accounts are protected — they cannot be restricted (displayed as read-only in the UI)
+- Administrator accounts are protected â€” they cannot be restricted (displayed as read-only in the UI)
 - Removing a user also removes their limit, lockout windows and usage
 
 ### Automatic Enforcement
@@ -129,7 +129,7 @@ Updates come from this repository's [GitHub Releases](https://github.com/anonymo
 
 ### Sleep/Wake Awareness
 - Usage tracking pauses when the system enters sleep mode
-- Resumes accurately on wake — sleep time is not counted against the user
+- Resumes accurately on wake â€” sleep time is not counted against the user
 - All active session times are flushed to the database before sleep
 - Detects missed sleep/hibernate events: a gap of more than 2 minutes in session activity counts as 1 minute
 
@@ -188,7 +188,7 @@ The Admin UI and the Service share the same SQLite database, and the Service rea
 | Database | SQLite (Microsoft.Data.Sqlite) |
 | Logging | Serilog (rolling file, 30-day retention) |
 | Platform Integration | Windows Terminal Services API (P/Invoke) |
-| Service ↔ Popup IPC | Named pipe |
+| Service â†” Popup IPC | Named pipe |
 | Installer | Inno Setup 6 |
 | Target Framework | .NET 8.0 (self-contained) |
 | Target OS | Windows 10/11: 64-bit, 32-bit and ARM64 (one universal installer) |
@@ -199,77 +199,77 @@ The Admin UI and the Service share the same SQLite database, and the Service rea
 
 ```
 ParentalControl/
-├── src/
-│   ├── ParentalControl.Admin/           # WPF Admin UI
-│   │   ├── App.xaml(.cs)                # Startup: first-run setup or password prompt, then main window
-│   │   ├── MainWindow.xaml(.cs)         # Main window, service status, Settings (gear) menu
-│   │   ├── Views/
-│   │   │   ├── WelcomeDialog.xaml(.cs)        # First launch: create the admin password
-│   │   │   ├── MasterCodeDialog.xaml(.cs)     # Admin password prompt on launch
-│   │   │   ├── ChangePasswordDialog.xaml(.cs) # Change password (needs the current one)
-│   │   │   ├── DashboardView.xaml(.cs)        # User list and admin list
-│   │   │   └── UserDetailView.xaml(.cs)       # Daily limit + lockout windows per user
-│   │   ├── ViewModels/
-│   │   │   ├── MainViewModel.cs         # Service polling, view navigation
-│   │   │   ├── DashboardViewModel.cs    # User discovery
-│   │   │   ├── UserDetailViewModel.cs   # Daily limit, used today, lockout windows
-│   │   │   └── UserRow.cs               # Per-user presentation model
-│   │   ├── Helpers/
-│   │   │   └── DataGridScrollHelper.cs  # Shared DataGrid scroll behavior
-│   │   └── Services/
-│   │       └── UserDiscovery.cs         # Windows local user enumeration
-│   │
-│   ├── ParentalControl.Core/            # Shared library
-│   │   ├── Data/
-│   │   │   ├── DatabaseManager.cs       # SQLite initialization and schema
-│   │   │   ├── UserRepository.cs        # User CRUD
-│   │   │   ├── LimitRepository.cs       # Daily limit CRUD
-│   │   │   ├── LockoutWindowRepository.cs # Lockout window CRUD
-│   │   │   ├── ClockStateFile.cs        # Saved time zone, today's date, clock-change locks (clock.json)
-│   │   │   └── UsageRepository.cs       # Today's usage
-│   │   ├── Models/
-│   │   │   ├── User.cs                  # User model (Id, Sid, Username, IsRestricted)
-│   │   │   ├── LimitConfig.cs           # Limit model (DailyMinutes)
-│   │   │   └── LockoutWindow.cs         # Lockout window (start, end, label)
-│   │   ├── Security/
-│   │   │   ├── AdminPassword.cs         # Password hash: set, verify, change
-│   │   │   └── MasterCode.cs            # Master code check (hash generated by build.ps1)
-│   │   ├── Platform/
-│   │   │   ├── SessionManager.cs        # WTS API wrapper (sessions, lock)
-│   │   │   └── NativeMethods.cs         # P/Invoke for wtsapi32.dll
-│   │   └── Logging/
-│   │       └── LoggingConfig.cs         # Serilog configuration
-│   │
-│   ├── ParentalControl.Prompt/          # Popups shown on the user's desktop
-│   │   ├── App.xaml(.cs)                # Reads --reason, --seconds, --fullscreen, --update
-│   │   ├── PromptWindow.xaml(.cs)       # Time's up: countdown, minutes, password, sends request to the service
-│   │   └── UpdateWindow.xaml(.cs)       # "Update available" notice for admins
-│   │
-│   └── ParentalControl.Service/         # Windows Service
-│       ├── Program.cs                   # Host setup, DI registration
-│       ├── ParentalControlServiceLifetime.cs  # Logon/lock/unlock & power event handlers
-│       ├── SessionTracker.cs            # Active session tracking, usage counting
-│       ├── UsageMonitorWorker.cs        # Enforcement loop (popup → lock)
-│       ├── TrustedClock.cs              # Own clock + internet time + saved time zone, catches clock changes
-│       ├── SafeModeGuard.cs             # In Safe Mode: restarts the PC if a restricted user signs in
-│       ├── EnforcementState.cs          # Extra-time grants, popups, wrong-password block
-│       ├── GrantPipeServer.cs           # Named pipe that receives extra-time requests
-│       ├── UpdateWorker.cs              # Downloads + verifies updates, notifies admins, installs on request
-│       ├── LocalAdmins.cs               # Which users are in the Administrators group
-│       ├── UpdateVerifier.cs            # Only runs updates signed with the AFPDevs certificate
-│       └── UserSessionLauncher.cs       # Starts the popup in the user's session
-│
-├── installer/
-│   ├── ParentalControl.iss              # Inno Setup installer script
-│   ├── license.txt                      # License agreement shown by the installer
-│   ├── AFPDevs-codesign.cer             # Public code-signing certificate
-│   └── Output/                          # Generated installer output
-│
-├── .github/workflows/release.yml        # Builds and publishes a release on v* tags
-├── build.ps1                            # Build, sign & package script
-├── icon.ico                             # Application icon
-├── ParentalControl.slnx                 # Solution file
-└── .gitignore
+â”œâ”€â”€ src/
+â”‚   â”œâ”€â”€ ParentalControl.Admin/           # WPF Admin UI
+â”‚   â”‚   â”œâ”€â”€ App.xaml(.cs)                # Startup: first-run setup or password prompt, then main window
+â”‚   â”‚   â”œâ”€â”€ MainWindow.xaml(.cs)         # Main window, service status, Settings (gear) menu
+â”‚   â”‚   â”œâ”€â”€ Views/
+â”‚   â”‚   â”‚   â”œâ”€â”€ WelcomeDialog.xaml(.cs)        # First launch: create the admin password
+â”‚   â”‚   â”‚   â”œâ”€â”€ MasterCodeDialog.xaml(.cs)     # Admin password prompt on launch
+â”‚   â”‚   â”‚   â”œâ”€â”€ ChangePasswordDialog.xaml(.cs) # Change password (needs the current one)
+â”‚   â”‚   â”‚   â”œâ”€â”€ DashboardView.xaml(.cs)        # User list and admin list
+â”‚   â”‚   â”‚   â””â”€â”€ UserDetailView.xaml(.cs)       # Daily limit + lockout windows per user
+â”‚   â”‚   â”œâ”€â”€ ViewModels/
+â”‚   â”‚   â”‚   â”œâ”€â”€ MainViewModel.cs         # Service polling, view navigation
+â”‚   â”‚   â”‚   â”œâ”€â”€ DashboardViewModel.cs    # User discovery
+â”‚   â”‚   â”‚   â”œâ”€â”€ UserDetailViewModel.cs   # Daily limit, used today, lockout windows
+â”‚   â”‚   â”‚   â””â”€â”€ UserRow.cs               # Per-user presentation model
+â”‚   â”‚   â”œâ”€â”€ Helpers/
+â”‚   â”‚   â”‚   â””â”€â”€ DataGridScrollHelper.cs  # Shared DataGrid scroll behavior
+â”‚   â”‚   â””â”€â”€ Services/
+â”‚   â”‚       â””â”€â”€ UserDiscovery.cs         # Windows local user enumeration
+â”‚   â”‚
+â”‚   â”œâ”€â”€ ParentalControl.Core/            # Shared library
+â”‚   â”‚   â”œâ”€â”€ Data/
+â”‚   â”‚   â”‚   â”œâ”€â”€ DatabaseManager.cs       # SQLite initialization and schema
+â”‚   â”‚   â”‚   â”œâ”€â”€ UserRepository.cs        # User CRUD
+â”‚   â”‚   â”‚   â”œâ”€â”€ LimitRepository.cs       # Daily limit CRUD
+â”‚   â”‚   â”‚   â”œâ”€â”€ LockoutWindowRepository.cs # Lockout window CRUD
+â”‚   â”‚   â”‚   â”œâ”€â”€ ClockStateFile.cs        # Saved time zone, today's date, clock-change locks (clock.json)
+â”‚   â”‚   â”‚   â””â”€â”€ UsageRepository.cs       # Today's usage
+â”‚   â”‚   â”œâ”€â”€ Models/
+â”‚   â”‚   â”‚   â”œâ”€â”€ User.cs                  # User model (Id, Sid, Username, IsRestricted)
+â”‚   â”‚   â”‚   â”œâ”€â”€ LimitConfig.cs           # Limit model (DailyMinutes)
+â”‚   â”‚   â”‚   â””â”€â”€ LockoutWindow.cs         # Lockout window (start, end, label)
+â”‚   â”‚   â”œâ”€â”€ Security/
+â”‚   â”‚   â”‚   â”œâ”€â”€ AdminPassword.cs         # Password hash: set, verify, change
+â”‚   â”‚   â”‚   â””â”€â”€ MasterCode.cs            # Master code check (hash generated by build.ps1)
+â”‚   â”‚   â”œâ”€â”€ Platform/
+â”‚   â”‚   â”‚   â”œâ”€â”€ SessionManager.cs        # WTS API wrapper (sessions, lock)
+â”‚   â”‚   â”‚   â””â”€â”€ NativeMethods.cs         # P/Invoke for wtsapi32.dll
+â”‚   â”‚   â””â”€â”€ Logging/
+â”‚   â”‚       â””â”€â”€ LoggingConfig.cs         # Serilog configuration
+â”‚   â”‚
+â”‚   â”œâ”€â”€ ParentalControl.Prompt/          # Popups shown on the user's desktop
+â”‚   â”‚   â”œâ”€â”€ App.xaml(.cs)                # Reads --reason, --seconds, --fullscreen, --update
+â”‚   â”‚   â”œâ”€â”€ PromptWindow.xaml(.cs)       # Time's up: countdown, minutes, password, sends request to the service
+â”‚   â”‚   â””â”€â”€ UpdateWindow.xaml(.cs)       # "Update available" notice for admins
+â”‚   â”‚
+â”‚   â””â”€â”€ ParentalControl.Service/         # Windows Service
+â”‚       â”œâ”€â”€ Program.cs                   # Host setup, DI registration
+â”‚       â”œâ”€â”€ ParentalControlServiceLifetime.cs  # Logon/lock/unlock & power event handlers
+â”‚       â”œâ”€â”€ SessionTracker.cs            # Active session tracking, usage counting
+â”‚       â”œâ”€â”€ UsageMonitorWorker.cs        # Enforcement loop (popup â†’ lock)
+â”‚       â”œâ”€â”€ TrustedClock.cs              # Own clock + internet time + saved time zone, catches clock changes
+â”‚       â”œâ”€â”€ SafeModeGuard.cs             # In Safe Mode: restarts the PC if a restricted user signs in
+â”‚       â”œâ”€â”€ EnforcementState.cs          # Extra-time grants, popups, wrong-password block
+â”‚       â”œâ”€â”€ GrantPipeServer.cs           # Named pipe that receives extra-time requests
+â”‚       â”œâ”€â”€ UpdateWorker.cs              # Downloads + verifies updates, notifies admins, installs on request
+â”‚       â”œâ”€â”€ LocalAdmins.cs               # Which users are in the Administrators group
+â”‚       â”œâ”€â”€ UpdateVerifier.cs            # Only runs updates signed with the AFPDevs certificate
+â”‚       â””â”€â”€ UserSessionLauncher.cs       # Starts the popup in the user's session
+â”‚
+â”œâ”€â”€ installer/
+â”‚   â”œâ”€â”€ ParentalControl.iss              # Inno Setup installer script
+â”‚   â”œâ”€â”€ license.txt                      # License agreement shown by the installer
+â”‚   â”œâ”€â”€ AFPDevs-codesign.cer             # Public code-signing certificate
+â”‚   â””â”€â”€ Output/                          # Generated installer output
+â”‚
+â”œâ”€â”€ .github/workflows/release.yml        # Builds and publishes a release on v* tags
+â”œâ”€â”€ build.ps1                            # Build, sign & package script
+â”œâ”€â”€ icon.ico                             # Application icon
+â”œâ”€â”€ ParentalControl.slnx                 # Solution file
+â””â”€â”€ .gitignore
 ```
 
 ---
@@ -363,7 +363,7 @@ The certificate is self-signed, RSA 4096, valid until **December 10, 2126**. A P
 
 ### Releasing
 
-GitHub Actions builds, signs and publishes a release when a `v*` tag is pushed. It needs three repository secrets (**Settings → Secrets and variables → Actions**):
+GitHub Actions builds, signs and publishes a release when a `v*` tag is pushed. It needs three repository secrets (**Settings â†’ Secrets and variables â†’ Actions**):
 
 | Secret | Contents |
 |---|---|
@@ -371,7 +371,7 @@ GitHub Actions builds, signs and publishes a release when a `v*` tag is pushed. 
 | `SIGNING_PFX_PASSWORD` | The PFX password |
 | `PC_MASTER_CODE_HASH` | Output of `.\build.ps1 -MasterCodeHashOnly` (a hash; the code itself is never stored on GitHub) |
 
-The version comes from the tag (`v1.5.0` → 1.5.0). Local builds use the latest tag unless `-Version` is given.
+The version comes from the tag (`v1.5.0` â†’ 1.5.0). Local builds use the latest tag unless `-Version` is given.
 
 ### Installing
 
@@ -386,7 +386,7 @@ Run `ParentalControlSetup.exe` as administrator. The installer will:
 
 ### Uninstalling
 
-Uninstall **Parental Control** from **Settings → Apps → Installed apps** (or run `unins000.exe` in `C:\Program Files\ParentalControl\`). The uninstaller will:
+Uninstall **Parental Control** from **Settings â†’ Apps â†’ Installed apps** (or run `unins000.exe` in `C:\Program Files\ParentalControl\`). The uninstaller will:
 
 - Stop and remove the `ParentalControl.Service` Windows Service
 - Remove all program files from `C:\Program Files\ParentalControl\`
