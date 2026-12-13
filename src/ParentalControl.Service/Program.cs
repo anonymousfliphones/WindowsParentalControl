@@ -26,6 +26,7 @@ builder.Services.AddSingleton<SessionTracker>();
 builder.Services.AddSingleton<EnforcementState>();
 builder.Services.AddHostedService<UsageMonitorWorker>();
 builder.Services.AddHostedService<GrantPipeServer>();
+builder.Services.AddHostedService<UpdateWorker>();
 builder.Services.AddSingleton<IHostLifetime>(sp =>
 {
     var env = sp.GetRequiredService<IHostEnvironment>();

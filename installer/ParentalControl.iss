@@ -2,7 +2,9 @@
 ; Requires Inno Setup 6.2+ (https://jrsoftware.org/isdownload.php)
 
 #define MyAppName      "Parental Control"
-#define MyAppVersion   "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"   ; build.ps1 passes /DMyAppVersion=<version>
+#endif
 #define MyAppPublisher "ParentalControl"
 #define MyAppExeName   "ParentalControl.Admin.exe"
 #define ServiceExeName "ParentalControl.Service.exe"

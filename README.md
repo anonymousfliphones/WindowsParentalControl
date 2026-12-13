@@ -86,6 +86,14 @@ The service keeps its own clock, so changing the PC's clock or time zone can't e
 ### Safe Mode
 Normally Safe Mode would skip all limits, and it can be reached from the sign-in screen without a password. The installer registers the service to start in Safe Mode too. There it runs only a small guard: if a restricted user signs in, the PC restarts into normal Windows within a few seconds (and any "always start in Safe Mode" setting is cleared). Admins can still use Safe Mode as usual.
 
+### Automatic Updates
+Installed PCs update themselves from this repository's [GitHub Releases](https://github.com/anonymousfliphones/WindowsParentalControl/releases):
+- A few minutes after the service starts, and then every 6 hours, it checks the latest release. If that release is newer than the installed version, it downloads `ParentalControlSetup.exe` into `C:\ProgramData\ParentalControl\update\` (SYSTEM and Administrators only)
+- **The update only runs if it's signed with the AFPDevs certificate.** Windows must confirm the signature is intact, and the signing certificate must be exactly the AFPDevs one (pinned by thumbprint in `UpdateVerifier.cs`). Anything else is deleted and never run.
+- It installs silently and keeps all settings and data. It waits while a restricted user is using the PC (for at most 24 hours), since the update briefly stops the service
+- If an install fails, the same version isn't retried for 24 hours. If GitHub can't be reached (e.g. the internet is off at night), it tries again in an hour
+- To publish an update: push a new version tag (e.g. `v1.5.0`). GitHub Actions builds the installer, signs it and creates the release (see [Releasing](#releasing))
+
 ### Tracking Removed
 - The original **event/audit log** (logins, logouts, sleep/wake, forced logouts and so on) has been removed, and the `events` table is dropped from existing databases
 - Only what enforcement needs is stored: users, limits, lockout windows, and **today's** minutes used
@@ -94,8 +102,8 @@ Normally Safe Mode would skip all limits, and it can be reached from the sign-in
 - **Self-contained**: the .NET 8 runtime is bundled, so it installs on any 64-bit Windows 10/11 PC with nothing else to download
 - **License agreement page**: the user must accept the terms (`installer/license.txt`) before installing
 - **Opens the Admin UI automatically** when installation finishes, ready for first-run setup
-- Can be **code-signed as AFPDevs** (see [Code signing](#code-signing-optional)), so Windows shows AFPDevs instead of "Unknown Publisher"
-- Release builds are produced by GitHub Actions when a `v*` tag is pushed (`.github/workflows/release.yml`)
+- **Code-signed as AFPDevs** (see [Code signing](#code-signing-optional)), so Windows shows AFPDevs instead of "Unknown Publisher"
+- Release builds are produced and signed by GitHub Actions when a `v*` tag is pushed (`.github/workflows/release.yml`)
 
 ---
 
@@ -242,6 +250,8 @@ ParentalControl/
 │       ├── SafeModeGuard.cs             # In Safe Mode: restarts the PC if a restricted user signs in
 │       ├── EnforcementState.cs          # Extra-time grants, popups, wrong-password block
 │       ├── GrantPipeServer.cs           # Named pipe that receives extra-time requests
+│       ├── UpdateWorker.cs              # Auto-update from GitHub Releases
+│       ├── UpdateVerifier.cs            # Only runs updates signed with the AFPDevs certificate
 │       └── UserSessionLauncher.cs       # Starts the popup in the user's session
 │
 ├── installer/
@@ -341,7 +351,23 @@ The build produces:
 - `installer/AFPDevs-codesign.password.local`: the PFX password (gitignored)
 - `signtool.exe` from the Windows SDK
 
-If any are missing, the build still works but is unsigned. The certificate is self-signed, so a PC shows AFPDevs as the publisher only after `installer/AFPDevs-codesign.cer` is imported into its **Trusted Root Certification Authorities** and **Trusted Publishers** stores. GitHub release builds are unsigned.
+If any are missing, the build still works but is unsigned (pass `-RequireSigning` to make that an error). `signtool.exe` is found automatically in any installed Windows SDK.
+
+The certificate is self-signed, RSA 4096, valid until **December 10, 2126**. A PC shows AFPDevs as the publisher only after `installer/AFPDevs-codesign.cer` is imported into its **Trusted Root Certification Authorities** and **Trusted Publishers** stores. The updater doesn't need that: it checks the certificate's thumbprint itself.
+
+> If the certificate is ever replaced, installed PCs will reject updates signed with the new one. Ship a release signed with the **old** certificate that pins the new thumbprint first.
+
+### Releasing
+
+GitHub Actions builds, signs and publishes a release when a `v*` tag is pushed. It needs three repository secrets (**Settings → Secrets and variables → Actions**):
+
+| Secret | Contents |
+|---|---|
+| `SIGNING_PFX_BASE64` | `installer/AFPDevs-codesign.pfx`, base64-encoded |
+| `SIGNING_PFX_PASSWORD` | The PFX password |
+| `PC_MASTER_CODE_HASH` | Output of `.\build.ps1 -MasterCodeHashOnly` (a hash; the code itself is never stored on GitHub) |
+
+The version comes from the tag (`v1.5.0` → 1.5.0). Local builds use the latest tag unless `-Version` is given.
 
 ### Installing
 

@@ -17,10 +17,15 @@ param(
     # Defaults to the gitignored installer\AFPDevs-codesign.password.local file; signing is skipped without it.
     [string]$PfxPassword = "",
     # Print the master code hash (for the PC_MASTER_CODE_HASH GitHub secret) and exit.
-    [switch]$MasterCodeHashOnly
+    [switch]$MasterCodeHashOnly,
+    # Version (e.g. 1.5.0). Defaults to the latest git tag. The updater compares it with GitHub releases.
+    [string]$Version = "",
+    # Fail if the installer can't be signed (release builds: unsigned updates are rejected by the updater).
+    [switch]$RequireSigning
 )
 
 $pfxPasswordFile = "$PSScriptRoot\installer\AFPDevs-codesign.password.local"
+if (-not $PfxPassword -and $env:PC_PFX_PASSWORD) { $PfxPassword = $env:PC_PFX_PASSWORD }
 if (-not $PfxPassword -and (Test-Path $pfxPasswordFile)) {
     $PfxPassword = (Get-Content $pfxPasswordFile -Raw).Trim()
 }
@@ -33,6 +38,14 @@ $srcDir     = Join-Path $repoRoot "src"
 $publishDir = Join-Path $repoRoot "publish"
 $issFile    = Join-Path $repoRoot "installer\ParentalControl.iss"
 
+if (-not $Version) {
+    $tag = $null
+    try { $tag = git -C $repoRoot describe --tags --abbrev=0 2>$null } catch { }
+    $Version = if ($tag) { "$tag".TrimStart('v') } else { "1.0.0" }
+}
+$Version = $Version.TrimStart('v', 'V')
+Write-Host "Version: $Version" -ForegroundColor Cyan
+
 # Master code: only a salted PBKDF2-SHA256 hash is compiled in, never the code itself.
 # Source: the PC_MASTER_CODE_HASH environment variable (a ready-made hash, e.g. a GitHub secret),
 # or the gitignored installer\master-code.local file (the plain code; read only here).
@@ -41,7 +54,7 @@ $masterCodeFile = Join-Path $repoRoot "installer\master-code.local"
 if (Test-Path (Join-Path $srcDir "ParentalControl.Core\Security\MasterCode.local.cs")) {
     Write-Warning "MasterCode.local.cs is no longer used (it is not compiled). Put the code in installer\master-code.local and delete it."
 }
-$masterHash = $env:PC_MASTER_CODE_HASH
+$masterHash = if ($env:PC_MASTER_CODE_HASH) { $env:PC_MASTER_CODE_HASH.Trim() } else { $null }
 if (-not $masterHash -and (Test-Path $masterCodeFile)) {
     $code = [IO.File]::ReadAllText($masterCodeFile).TrimEnd("`r", "`n")
     $salt = New-Object byte[] 16
@@ -86,6 +99,7 @@ dotnet publish "$srcDir\ParentalControl.Service\ParentalControl.Service.csproj" 
     --configuration $Configuration `
     --runtime win-x64 `
     --self-contained true `
+    -p:Version=$Version `
     --output "$publishDir\service"
 
 if ($LASTEXITCODE -ne 0) { Write-Error "Service publish failed."; exit 1 }
@@ -96,6 +110,7 @@ dotnet publish "$srcDir\ParentalControl.Admin\ParentalControl.Admin.csproj" `
     --configuration $Configuration `
     --runtime win-x64 `
     --self-contained true `
+    -p:Version=$Version `
     --output "$publishDir\admin"
 
 if ($LASTEXITCODE -ne 0) { Write-Error "Admin publish failed."; exit 1 }
@@ -106,25 +121,32 @@ dotnet publish "$srcDir\ParentalControl.Prompt\ParentalControl.Prompt.csproj" `
     --configuration $Configuration `
     --runtime win-x64 `
     --self-contained true `
+    -p:Version=$Version `
     --output "$publishDir\admin"
 
 if ($LASTEXITCODE -ne 0) { Write-Error "Prompt publish failed."; exit 1 }
 
 # Build Installer
 Write-Host "`n=== Building Installer ===" -ForegroundColor Cyan
-& $InnoSetupPath $issFile
+& $InnoSetupPath "/DMyAppVersion=$Version" $issFile
 
 if ($LASTEXITCODE -ne 0) { Write-Error "Inno Setup compilation failed."; exit 1 }
 
 $outputExe = Join-Path $repoRoot "installer\Output\ParentalControlSetup.exe"
 
 # Sign the installer if a PFX is present
-$signtool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe"
-if ((Test-Path $PfxPath) -and $PfxPassword -and (Test-Path $signtool)) {
+$signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+$signed = $false
+if ((Test-Path $PfxPath) -and $PfxPassword -and $signtool) {
     Write-Host "`n=== Signing Installer ===" -ForegroundColor Cyan
     & $signtool sign /fd SHA256 /f $PfxPath /p $PfxPassword /d "Parental Control" /t http://timestamp.digicert.com $outputExe
     if ($LASTEXITCODE -ne 0) { Write-Warning "Signing failed - installer is unsigned." }
-    else { Write-Host "Signed successfully." -ForegroundColor Green }
+    else { Write-Host "Signed successfully." -ForegroundColor Green; $signed = $true }
+}
+if ($RequireSigning -and -not $signed) {
+    Write-Error "The installer is not signed (-RequireSigning). Check the PFX, its password and signtool."
+    exit 1
 }
 
 Write-Host "`n=== Build Complete ===" -ForegroundColor Green
