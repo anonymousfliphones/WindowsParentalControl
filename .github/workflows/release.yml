@@ -1,9 +1,20 @@
 name: Build and Release
 
+# Two ways to release:
+# - On GitHub: Actions -> "Build and Release" -> "Run workflow", enter a version (e.g. 1.5.5) and run.
+#   The build creates the tag and the release itself.
+# - From a terminal: push a tag like v1.5.5.
+# Installed PCs only offer the update if the version is higher than theirs.
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 1.5.5 (must be higher than the version installed on the PCs)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -15,6 +26,26 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Work out the version
+        id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $v = if ($env:EVENT -eq "workflow_dispatch") { $env:INPUT_VERSION } else { $env:REF_NAME }
+          $v = "$v".Trim().TrimStart('v', 'V')
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { Write-Error "The version must look like 1.5.5 (got '$v')."; exit 1 }
+          gh release view "v$v" --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Error "Release v$v already exists. Use a higher version."; exit 1 }
+          if ($env:EVENT -eq "workflow_dispatch" -and (git ls-remote --tags origin "refs/tags/v$v")) {
+            Write-Error "Tag v$v already exists. Use a higher version."; exit 1
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Releasing v$v"
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
@@ -35,19 +66,23 @@ jobs:
         shell: pwsh
         env:
           PC_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
-        run: .\build.ps1 -Version "${{ github.ref_name }}" -RequireSigning
+          VERSION: ${{ steps.version.outputs.version }}
+        run: .\build.ps1 -Version $env:VERSION -RequireSigning
 
       - name: Remove signing certificate
         if: always()
         shell: pwsh
         run: Remove-Item installer\AFPDevs-codesign.pfx -ErrorAction SilentlyContinue
 
+      # Creates the tag too when started from "Run workflow" (on the commit that was built).
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         shell: bash
         run: |
-          gh release create "${{ github.ref_name }}" \
+          gh release create "v$VERSION" \
             installer/Output/ParentalControlSetup.exe \
-            --title "${{ github.ref_name }}" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
             --generate-notes
