@@ -63,6 +63,21 @@
             </md:PackIcon>
         </StackPanel>
 
+        <!-- Shown when the service has downloaded and verified an update. -->
+        <Border DockPanel.Dock="Top" Margin="16,4,16,6" Padding="14,8" CornerRadius="6"
+                Background="#E8EAF6" BorderBrush="#9FA8DA" BorderThickness="1"
+                Visibility="{Binding HasUpdate, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Update now"
+                        Command="{Binding InstallUpdateCommand}"
+                        Style="{StaticResource MaterialDesignRaisedButton}" />
+                <md:PackIcon Kind="Update" Width="22" Height="22" VerticalAlignment="Center"
+                             Foreground="{DynamicResource MaterialDesign.Brush.Primary}" />
+                <TextBlock VerticalAlignment="Center" Margin="10,0,12,0" FontSize="13" Foreground="#1A237E"
+                           Text="{Binding UpdateVersion, StringFormat='Parental Control {0} is ready to install. Your settings are kept.'}" />
+            </DockPanel>
+        </Border>
+
         <ContentControl Content="{Binding CurrentView}" />
     </DockPanel>
 </Window>

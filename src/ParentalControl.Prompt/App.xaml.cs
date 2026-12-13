@@ -8,6 +8,14 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // "--update <version>": the update notice for admins.
+        var updateIndex = Array.IndexOf(e.Args, "--update");
+        if (updateIndex >= 0 && updateIndex + 1 < e.Args.Length)
+        {
+            new UpdateWindow(e.Args[updateIndex + 1]).Show();
+            return;
+        }
+
         var reason = "Computer time is over.";
         var seconds = 120;
         var fullscreen = false;
