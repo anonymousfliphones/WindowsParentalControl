@@ -99,7 +99,8 @@ Installed PCs update themselves from this repository's [GitHub Releases](https:/
 - Only what enforcement needs is stored: users, limits, lockout windows, and **today's** minutes used
 
 ### Installer
-- **Self-contained**: the .NET 8 runtime is bundled, so it installs on any 64-bit Windows 10/11 PC with nothing else to download
+- **Self-contained**: the .NET 8 runtime is bundled, so it installs with nothing else to download
+- **Universal**: one installer for **64-bit, 32-bit and ARM64** Windows 10/11. It carries both a 64-bit and a 32-bit build and installs the one that fits (64-bit and ARM64 Windows 11 get the 64-bit build; 32-bit and ARM64 Windows 10 get the 32-bit one)
 - **License agreement page**: the user must accept the terms (`installer/license.txt`) before installing
 - **Opens the Admin UI automatically** when installation finishes, ready for first-run setup
 - **Code-signed as AFPDevs** (see [Code signing](#code-signing-optional)), so Windows shows AFPDevs instead of "Unknown Publisher"
@@ -188,7 +189,7 @@ The Admin UI and the Service share the same SQLite database, and the Service rea
 | Service ↔ Popup IPC | Named pipe |
 | Installer | Inno Setup 6 |
 | Target Framework | .NET 8.0 (self-contained) |
-| Target OS | Windows (x64 only) |
+| Target OS | Windows 10/11: 64-bit, 32-bit and ARM64 (one universal installer) |
 
 ---
 
@@ -273,7 +274,7 @@ ParentalControl/
 
 ### Prerequisites
 
-- **Windows 10/11** (x64)
+- **Windows 10/11** (to build; the installer runs on 64-bit, 32-bit and ARM64 Windows)
 - **.NET 8 SDK** (only to build; the installer doesn't need it): [Download](https://dotnet.microsoft.com/download/dotnet/8.0)
 - **Inno Setup 6** (for building the installer): [Download](https://jrsoftware.org/isdownload.php)
 
@@ -312,7 +313,7 @@ dotnet run --project src/ParentalControl.Service
 
 ### Building the Installer
 
-The `build.ps1` script publishes the Service, Admin UI and Prompt as self-contained win-x64 binaries and then invokes Inno Setup to create the installer:
+The `build.ps1` script publishes the Service, Admin UI and Prompt as self-contained **win-x64 and win-x86** binaries and then invokes Inno Setup to create one universal installer:
 
 ```powershell
 .\build.ps1
@@ -339,9 +340,8 @@ powershell.exe -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 The build produces:
-- `publish/service/`: self-contained service binaries
-- `publish/admin/`: self-contained admin UI and extra-time popup binaries
-- `installer/Output/ParentalControlSetup.exe`: the installer
+- `publish/x64/` and `publish/x86/`: self-contained 64-bit and 32-bit builds (`service/` and `admin/`, the admin folder also holding the extra-time popup)
+- `installer/Output/ParentalControlSetup.exe`: the universal installer
 
 ### Code Signing (optional)
 

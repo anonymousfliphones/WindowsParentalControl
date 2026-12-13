@@ -15,6 +15,7 @@ public sealed class UpdateWorker : BackgroundService
 {
     private const string LatestReleaseUrl =
         "https://api.github.com/repos/anonymousfliphones/WindowsParentalControl/releases/latest";
+    // One universal installer for every PC; it installs the build that fits (64-bit, 32-bit, ARM64).
     private const string AssetName = "ParentalControlSetup.exe";
 
     private static readonly TimeSpan FirstCheckDelay = TimeSpan.FromMinutes(3);

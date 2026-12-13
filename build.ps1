@@ -3,8 +3,9 @@
 .SYNOPSIS
     Publishes the ParentalControl projects and builds the Inno Setup installer.
 .DESCRIPTION
-    1. Publishes ParentalControl.Service and ParentalControl.Admin as self-contained win-x64.
-    2. Invokes the Inno Setup compiler to produce ParentalControlSetup.exe.
+    1. Publishes ParentalControl.Service, .Admin and .Prompt as self-contained win-x64 and win-x86.
+    2. Invokes the Inno Setup compiler to produce one universal ParentalControlSetup.exe that installs
+       the build matching the PC (64-bit, 32-bit or ARM64 Windows).
 .PARAMETER InnoSetupPath
     Path to iscc.exe. Defaults to the standard Inno Setup 6 install location.
 .PARAMETER Configuration
@@ -93,60 +94,49 @@ if (Test-Path $publishDir) {
     Remove-Item $publishDir -Recurse -Force
 }
 
-# Publish Service
-Write-Host "`n=== Publishing ParentalControl.Service ===" -ForegroundColor Cyan
-dotnet publish "$srcDir\ParentalControl.Service\ParentalControl.Service.csproj" `
-    --configuration $Configuration `
-    --runtime win-x64 `
-    --self-contained true `
-    -p:Version=$Version `
-    --output "$publishDir\service"
+$signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+$canSign = (Test-Path $PfxPath) -and $PfxPassword -and $signtool
+if ($RequireSigning -and -not $canSign) {
+    Write-Error "Can't sign (-RequireSigning): the PFX, its password or signtool is missing."
+    exit 1
+}
 
-if ($LASTEXITCODE -ne 0) { Write-Error "Service publish failed."; exit 1 }
-
-# Publish Admin
-Write-Host "`n=== Publishing ParentalControl.Admin ===" -ForegroundColor Cyan
-dotnet publish "$srcDir\ParentalControl.Admin\ParentalControl.Admin.csproj" `
-    --configuration $Configuration `
-    --runtime win-x64 `
-    --self-contained true `
-    -p:Version=$Version `
-    --output "$publishDir\admin"
-
-if ($LASTEXITCODE -ne 0) { Write-Error "Admin publish failed."; exit 1 }
-
-# Publish Prompt (extra-time popup) next to the admin app; the service launches it from there
-Write-Host "`n=== Publishing ParentalControl.Prompt ===" -ForegroundColor Cyan
-dotnet publish "$srcDir\ParentalControl.Prompt\ParentalControl.Prompt.csproj" `
-    --configuration $Configuration `
-    --runtime win-x64 `
-    --self-contained true `
-    -p:Version=$Version `
-    --output "$publishDir\admin"
-
-if ($LASTEXITCODE -ne 0) { Write-Error "Prompt publish failed."; exit 1 }
+# One universal installer: it carries both the 64-bit and the 32-bit build and installs the one that
+# fits the PC (64-bit and ARM64 Windows 11 -> x64; 32-bit and ARM64 Windows 10 -> x86).
+foreach ($arch in @("x64", "x86")) {
+    # Service, Admin UI, and the extra-time popup (next to the admin app; the service launches it from there)
+    foreach ($project in @(
+        @{ Name = "ParentalControl.Service"; Out = "service" },
+        @{ Name = "ParentalControl.Admin";   Out = "admin" },
+        @{ Name = "ParentalControl.Prompt";  Out = "admin" })) {
+        Write-Host "`n=== Publishing $($project.Name) ($arch) ===" -ForegroundColor Cyan
+        dotnet publish "$srcDir\$($project.Name)\$($project.Name).csproj" `
+            --configuration $Configuration `
+            --runtime "win-$arch" `
+            --self-contained true `
+            -p:Version=$Version `
+            --output (Join-Path $publishDir "$arch\$($project.Out)")
+        if ($LASTEXITCODE -ne 0) { Write-Error "$($project.Name) ($arch) publish failed."; exit 1 }
+    }
+}
 
 # Build Installer
 Write-Host "`n=== Building Installer ===" -ForegroundColor Cyan
-& $InnoSetupPath "/DMyAppVersion=$Version" $issFile
-
+& $InnoSetupPath "/DMyAppVersion=$Version" "/DPublishRoot=$publishDir" $issFile
 if ($LASTEXITCODE -ne 0) { Write-Error "Inno Setup compilation failed."; exit 1 }
 
 $outputExe = Join-Path $repoRoot "installer\Output\ParentalControlSetup.exe"
 
 # Sign the installer if a PFX is present
-$signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
-    Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
-$signed = $false
-if ((Test-Path $PfxPath) -and $PfxPassword -and $signtool) {
+if ($canSign) {
     Write-Host "`n=== Signing Installer ===" -ForegroundColor Cyan
     & $signtool sign /fd SHA256 /f $PfxPath /p $PfxPassword /d "Parental Control" /t http://timestamp.digicert.com $outputExe
-    if ($LASTEXITCODE -ne 0) { Write-Warning "Signing failed - installer is unsigned." }
-    else { Write-Host "Signed successfully." -ForegroundColor Green; $signed = $true }
-}
-if ($RequireSigning -and -not $signed) {
-    Write-Error "The installer is not signed (-RequireSigning). Check the PFX, its password and signtool."
-    exit 1
+    if ($LASTEXITCODE -ne 0) {
+        if ($RequireSigning) { Write-Error "Signing failed."; exit 1 }
+        Write-Warning "Signing failed - installer is unsigned."
+    }
+    else { Write-Host "Signed successfully." -ForegroundColor Green }
 }
 
 Write-Host "`n=== Build Complete ===" -ForegroundColor Green
