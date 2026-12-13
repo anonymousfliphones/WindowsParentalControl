@@ -68,6 +68,15 @@ A master code can be compiled into your own build, so that if the admin password
 - To set one up, copy `MasterCode.local.cs.template` to `MasterCode.local.cs` in the same folder and put your code in it
 - If the file is missing, as in the GitHub Actions release builds, the app has no master code and only the admin password works
 
+### Clock Protection
+The service keeps its own clock, so changing the PC's clock or time zone can't end a lockout early or start a fresh day:
+- **Its own clock:** the service counts time with Windows' uptime counter, which the clock can't change, starting from a trusted point
+- **Internet time:** every 30 minutes, and right away whenever the PC clock jumps, it reads the real time from the `Date` header of an HTTPS response (microsoft.com, cloudflare.com or google.com) and corrects its clock. When offline, it keeps using its own clock and tries again every 5 minutes.
+- **Saved time zone:** limits and lockout windows use the time zone saved when the service first ran. Daylight saving switches **only at the zone's real switch times**. Changing the time zone, or turning daylight saving off, has no effect.
+- **Caught changes:** if the PC clock moves more than 2 minutes, or the time zone or daylight saving setting changes, while a restricted user is signed in, that user is locked for the **rest of the day**. A parent can still give extra time with the admin password.
+- **Admins aren't affected:** changes made while only an admin is signed in (or nobody) carry no penalty. When online, restricted users' limits still follow the real time. When offline, the admin's new time is accepted, and a time zone change by an admin becomes the new saved zone.
+- **No false alarms:** if Windows corrects a wrong clock (it now matches internet time), or the clock moves while waking from sleep, that isn't counted as tampering
+
 ### Tracking Removed
 - The original **event/audit log** (logins, logouts, sleep/wake, forced logouts and so on) has been removed, and the `events` table is dropped from existing databases
 - Only what enforcement needs is stored: users, limits, lockout windows, and **today's** minutes used
@@ -96,8 +105,7 @@ A master code can be compiled into your own build, so that if the admin password
 - Usage is counted only while the session is unlocked. Locked or disconnected time is not counted.
 
 ### Clock Tamper Detection
-- Detects when the system clock is set backwards (e.g., a user trying to gain extra screen time)
-- Immediately fills the restricted user's daily usage to their maximum allowed minutes, so they are locked for the rest of the day
+- See [Clock Protection](#clock-protection): the service uses its own clock and internet time, and a clock or time zone change while a restricted user is signed in locks them for the rest of the day
 
 ### Sleep/Wake Awareness
 - Usage tracking pauses when the system enters sleep mode
@@ -197,6 +205,7 @@ ParentalControl/
 │   │   │   ├── UserRepository.cs        # User CRUD
 │   │   │   ├── LimitRepository.cs       # Daily limit CRUD
 │   │   │   ├── LockoutWindowRepository.cs # Lockout window CRUD
+│   │   │   ├── ClockStateFile.cs        # Saved time zone, today's date, clock-change locks (clock.json)
 │   │   │   └── UsageRepository.cs       # Today's usage
 │   │   ├── Models/
 │   │   │   ├── User.cs                  # User model (Id, Sid, Username, IsRestricted)
@@ -221,6 +230,7 @@ ParentalControl/
 │       ├── ParentalControlServiceLifetime.cs  # Logon/lock/unlock & power event handlers
 │       ├── SessionTracker.cs            # Active session tracking, usage counting
 │       ├── UsageMonitorWorker.cs        # Enforcement loop (popup → lock)
+│       ├── TrustedClock.cs              # Own clock + internet time + saved time zone, catches clock changes
 │       ├── EnforcementState.cs          # Extra-time grants, popups, wrong-password block
 │       ├── GrantPipeServer.cs           # Named pipe that receives extra-time requests
 │       └── UserSessionLauncher.cs       # Starts the popup in the user's session
@@ -353,7 +363,7 @@ Uninstall **Parental Control** from **Settings → Apps → Installed apps** (or
 
 1. **Startup**: the service initializes the SQLite database, recovers any existing active sessions, and starts the monitoring loop.
 2. **Sign-in / Unlock**: the session is tracked and checked right away. If the user is restricted, the extra-time popup appears without delay.
-3. **Monitoring Loop**: every 5 seconds, the service adds the time used by each unlocked session and checks the user's daily limit and lockout windows. If the user is restricted and has no extra time left, the popup is shown. When its countdown ends, the session is locked.
+3. **Monitoring Loop**: every 5 seconds, the service checks the clock and time zone (see [Clock Protection](#clock-protection)), adds the time used by each unlocked session and checks the user's daily limit and lockout windows. If the user is restricted and has no extra time left, the popup is shown. When its countdown ends, the session is locked.
 4. **Extra Time**: the popup sends the minutes and password over the named pipe. If the password (or master code) is right, the user gets that many minutes before the popup comes back.
 5. **Lock / Sign-out**: when a session is locked, disconnected or signed out, its time is saved and counting stops until it's unlocked.
 6. **Sleep/Wake**: on system sleep, all session times are flushed and tracking pauses. On wake, tracking resumes without counting sleep time.
@@ -381,6 +391,7 @@ The Admin UI and the Service both read/write the same SQLite database at `C:\Pro
 | `C:\Program Files\ParentalControl\service\` | Service binaries |
 | `C:\ProgramData\ParentalControl\data.db` | SQLite database |
 | `C:\ProgramData\ParentalControl\admin.hash` | Admin password hash |
+| `C:\ProgramData\ParentalControl\clock.json` | Saved time zone, the service's date, and today's clock-change locks |
 | `C:\ProgramData\ParentalControl\logs\` | Rolling log files (30-day retention) |
 
 ---

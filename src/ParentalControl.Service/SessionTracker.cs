@@ -11,8 +11,13 @@ public sealed class SessionTracker
     private readonly ConcurrentDictionary<int, ActiveSession> _activeSessions = new();
     private volatile bool _isAwake = true;
     private readonly Serilog.ILogger _logger;
+    private readonly TrustedClock _clock;
 
-    public SessionTracker(Serilog.ILogger logger) { _logger = logger; }
+    public SessionTracker(TrustedClock clock, Serilog.ILogger logger)
+    {
+        _clock = clock;
+        _logger = logger;
+    }
 
     public bool IsAwake => _isAwake;
     public IReadOnlyDictionary<int, ActiveSession> ActiveSessions => _activeSessions;
@@ -23,7 +28,7 @@ public sealed class SessionTracker
         {
             if (sid is null) continue;
             if (UserRepository.GetBySid(sid) is null) UserRepository.Upsert(sid, username, false);
-            _activeSessions.TryAdd(sessionId, new ActiveSession(sessionId, sid, username, DateTime.Now));
+            _activeSessions.TryAdd(sessionId, new ActiveSession(sessionId, sid, username, _clock.UtcNow));
             _logger.Information("Recovered session: {Username} on {SessionId}", username, sessionId);
         }
     }
@@ -35,7 +40,7 @@ public sealed class SessionTracker
         if (username is null || sid is null) { _logger.Warning("Could not resolve user for session {SessionId}", sessionId); return; }
 
         if (UserRepository.GetBySid(sid) is null) UserRepository.Upsert(sid, username, false);
-        _activeSessions[sessionId] = new ActiveSession(sessionId, sid, username, DateTime.Now);
+        _activeSessions[sessionId] = new ActiveSession(sessionId, sid, username, _clock.UtcNow);
         _logger.Information("User logged in: {Username}", username);
     }
 
@@ -54,7 +59,7 @@ public sealed class SessionTracker
         if (_activeSessions.TryGetValue(sessionId, out var session) && !session.Paused)
         {
             FlushSessionTime(session);
-            _activeSessions[sessionId] = session with { Paused = true, LastTick = DateTime.Now };
+            _activeSessions[sessionId] = session with { Paused = true, LastTick = _clock.UtcNow };
             _logger.Information("Session paused (locked): {Username}", session.Username);
         }
     }
@@ -63,7 +68,7 @@ public sealed class SessionTracker
     {
         if (_activeSessions.TryGetValue(sessionId, out var session))
         {
-            _activeSessions[sessionId] = session with { Paused = false, LastTick = DateTime.Now };
+            _activeSessions[sessionId] = session with { Paused = false, LastTick = _clock.UtcNow };
             _logger.Information("Session resumed (unlocked): {Username}", session.Username);
         }
         else
@@ -76,7 +81,7 @@ public sealed class SessionTracker
     {
         _isAwake = false;
         _logger.Information("System entering sleep");
-        var now = DateTime.Now;
+        var now = _clock.UtcNow;
         foreach (var (sessionId, session) in _activeSessions)
         {
             if (!session.Paused) FlushSessionTime(session);
@@ -88,28 +93,23 @@ public sealed class SessionTracker
     {
         _isAwake = true;
         _logger.Information("System resuming from sleep");
-        var now = DateTime.Now;
+        var now = _clock.UtcNow;
         foreach (var (sessionId, session) in _activeSessions)
             _activeSessions[sessionId] = session with { LastTick = now };
     }
 
     public void TickAllSessions()
     {
-        var now = DateTime.Now;
+        var now = _clock.UtcNow;
         foreach (var (sessionId, session) in _activeSessions)
         {
             if (session.Paused) continue;
 
+            // Times here are UTC from the service clock, so daylight saving changes don't affect counting.
+            // It only moves backwards when internet time corrects it; just restart from now.
+            // (PC clock and time zone changes are caught by TrustedClock.)
             if (now < session.LastTick)
             {
-                _logger.Warning("Clock moved backwards for {Username}: {LastTick} -> {Now}", session.Username, session.LastTick, now);
-                var clockUser = UserRepository.GetBySid(session.UserSid);
-                var clockLimit = clockUser is { IsRestricted: true } ? LimitRepository.GetByUserId(clockUser.Id) : null;
-                if (clockUser is not null && clockLimit is not null)
-                {
-                    // Rolling the clock back is treated as tampering: today's allowance is used up.
-                    UsageRepository.SetMinutes(clockUser.Id, DateOnly.FromDateTime(now), clockLimit.DailyMinutes);
-                }
                 _activeSessions[sessionId] = session with { LastTick = now };
                 continue;
             }
@@ -122,16 +122,16 @@ public sealed class SessionTracker
 
             var user = UserRepository.GetBySid(session.UserSid);
             if (user is not null)
-                UsageRepository.AddMinutes(user.Id, DateOnly.FromDateTime(now), elapsed);
+                UsageRepository.AddMinutes(user.Id, _clock.Today, elapsed);
 
             // Advance by whole minutes only, so partial minutes carry over to the next tick.
             _activeSessions[sessionId] = session with { LastTick = session.LastTick.AddMinutes((int)(now - session.LastTick).TotalMinutes) };
         }
     }
 
-    private static void FlushSessionTime(ActiveSession session)
+    private void FlushSessionTime(ActiveSession session)
     {
-        var now = DateTime.Now;
+        var now = _clock.UtcNow;
         if (now < session.LastTick) return;
         var elapsed = (int)(now - session.LastTick).TotalMinutes;
         if (elapsed < 1) return;
@@ -139,6 +139,6 @@ public sealed class SessionTracker
 
         var user = UserRepository.GetBySid(session.UserSid);
         if (user is not null)
-            UsageRepository.AddMinutes(user.Id, DateOnly.FromDateTime(now), elapsed);
+            UsageRepository.AddMinutes(user.Id, _clock.Today, elapsed);
     }
 }

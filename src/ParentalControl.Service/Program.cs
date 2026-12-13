@@ -10,6 +10,7 @@ logger.Information("Parental Control Service starting");
 var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddSingleton(logger);
+builder.Services.AddSingleton<TrustedClock>();
 builder.Services.AddSingleton<SessionTracker>();
 builder.Services.AddSingleton<EnforcementState>();
 builder.Services.AddHostedService<UsageMonitorWorker>();
@@ -23,10 +24,11 @@ builder.Services.AddSingleton<IHostLifetime>(sp =>
     var serviceOptions = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<WindowsServiceLifetimeOptions>>();
     var sessionTracker = sp.GetRequiredService<SessionTracker>();
     var enforcementState = sp.GetRequiredService<EnforcementState>();
+    var trustedClock = sp.GetRequiredService<TrustedClock>();
     var serilogLogger = sp.GetRequiredService<Serilog.ILogger>();
 
     return new ParentalControlServiceLifetime(
-        env, appLifetime, loggerFactory, hostOptions, serviceOptions, sessionTracker, enforcementState, serilogLogger);
+        env, appLifetime, loggerFactory, hostOptions, serviceOptions, sessionTracker, enforcementState, trustedClock, serilogLogger);
 });
 
 var host = builder.Build();

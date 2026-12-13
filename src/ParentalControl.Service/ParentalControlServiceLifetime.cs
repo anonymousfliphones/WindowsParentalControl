@@ -8,6 +8,7 @@ public sealed class ParentalControlServiceLifetime : WindowsServiceLifetime
 {
     private readonly SessionTracker _sessionTracker;
     private readonly EnforcementState _state;
+    private readonly TrustedClock _clock;
     private readonly Serilog.ILogger _logger;
 
     public ParentalControlServiceLifetime(
@@ -18,6 +19,7 @@ public sealed class ParentalControlServiceLifetime : WindowsServiceLifetime
         IOptions<WindowsServiceLifetimeOptions> windowsServiceOptions,
         SessionTracker sessionTracker,
         EnforcementState state,
+        TrustedClock clock,
         Serilog.ILogger logger)
         : base(environment, applicationLifetime, loggerFactory, optionsAccessor, windowsServiceOptions)
     {
@@ -25,6 +27,7 @@ public sealed class ParentalControlServiceLifetime : WindowsServiceLifetime
         CanHandlePowerEvent = true;
         _sessionTracker = sessionTracker;
         _state = state;
+        _clock = clock;
         _logger = logger;
     }
 
@@ -75,6 +78,8 @@ public sealed class ParentalControlServiceLifetime : WindowsServiceLifetime
                 case PowerBroadcastStatus.ResumeSuspend:
                 case PowerBroadcastStatus.ResumeAutomatic:
                     _sessionTracker.OnWake();
+                    _clock.OnWake();
+                    _state.RequestCheck();
                     break;
             }
         }

@@ -13,13 +13,15 @@ public sealed class UsageMonitorWorker : BackgroundService
 
     private readonly SessionTracker _sessionTracker;
     private readonly EnforcementState _state;
+    private readonly TrustedClock _clock;
     private readonly Serilog.ILogger _logger;
     private DateOnly _lastCleanupDate = DateOnly.MinValue;
 
-    public UsageMonitorWorker(SessionTracker sessionTracker, EnforcementState state, Serilog.ILogger logger)
+    public UsageMonitorWorker(SessionTracker sessionTracker, EnforcementState state, TrustedClock clock, Serilog.ILogger logger)
     {
         _sessionTracker = sessionTracker;
         _state = state;
+        _clock = clock;
         _logger = logger;
     }
 
@@ -31,6 +33,10 @@ public sealed class UsageMonitorWorker : BackgroundService
         {
             if (_sessionTracker.IsAwake)
             {
+                try { await _clock.CheckAsync(RestrictedUnlockedSids(), stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception ex) { _logger.Error(ex, "Error during clock check"); }
+
                 try { ProcessTick(); }
                 catch (Exception ex) { _logger.Error(ex, "Error during tick"); }
             }
@@ -38,9 +44,18 @@ public sealed class UsageMonitorWorker : BackgroundService
         }
     }
 
+    // Restricted users with an unlocked session: a clock change now counts as tampering for them.
+    private List<string> RestrictedUnlockedSids() =>
+        _sessionTracker.ActiveSessions.Values
+            .Where(s => !s.Paused && UserRepository.GetBySid(s.UserSid) is { IsRestricted: true })
+            .Select(s => s.UserSid)
+            .Distinct()
+            .ToList();
+
     private void ProcessTick()
     {
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        // Date and time come from the service clock, not the PC clock (see TrustedClock).
+        var today = _clock.Today;
         if (today > _lastCleanupDate)
         {
             UsageRepository.DeleteBefore(today);
@@ -49,14 +64,14 @@ public sealed class UsageMonitorWorker : BackgroundService
 
         _sessionTracker.TickAllSessions();
 
-        var now = TimeOnly.FromDateTime(DateTime.Now);
+        var now = TimeOnly.FromDateTime(_clock.Now);
 
         foreach (var (sessionId, session) in _sessionTracker.ActiveSessions.ToArray())
         {
             if (session.Paused) continue;
 
             var user = UserRepository.GetBySid(session.UserSid);
-            var reason = user is { IsRestricted: true } ? GetReason(user.Id, today, now) : null;
+            var reason = user is { IsRestricted: true } ? GetReason(user.Id, session.UserSid, today, now) : null;
 
             if (reason is null)
             {
@@ -100,8 +115,11 @@ public sealed class UsageMonitorWorker : BackgroundService
         }
     }
 
-    private static string? GetReason(int userId, DateOnly today, TimeOnly now)
+    private string? GetReason(int userId, string userSid, DateOnly today, TimeOnly now)
     {
+        if (_clock.IsTampered(userSid, today))
+            return "The clock or time zone was changed, so the computer is locked for the rest of today.";
+
         var limit = LimitRepository.GetByUserId(userId);
         if (limit is not null && UsageRepository.GetMinutes(userId, today) >= limit.DailyMinutes)
             return "You've used all of today's computer time.";
