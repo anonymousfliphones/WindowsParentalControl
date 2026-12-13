@@ -63,13 +63,13 @@ Other details:
 - The same password is used in the extra-time popup
 
 ### Master Code (recovery)
-A master code can be compiled into your own build, so that if the admin password is forgotten you can still get in. It works anywhere the admin password is accepted (Admin UI and extra-time popup).
+A master code works anywhere the admin password is accepted (Admin UI and extra-time popup), so a forgotten admin password can be recovered. **It exists only on PCs you install with your own build that includes it:**
 
-- Only a **salted PBKDF2-SHA256 hash** of the code is compiled in, so the code can't be read out of the program files (which every user can read)
 - The code itself lives in `installer/master-code.local`, a plain text file that is **gitignored** and read only by `build.ps1`
-- `build.ps1` hashes it into `MasterCode.Generated.local.cs` (also gitignored). A build can instead take a ready-made hash from the `PC_MASTER_CODE_HASH` environment variable, so the code itself is never needed there
-- Without either, the app has no master code and only the admin password works
-- Use a long code (12+ characters, mixed): the hash is slow to guess, but a short code can still be guessed eventually
+- `build.ps1` turns it into a **salted PBKDF2-SHA256 hash** (`installer/master.hash.local`, also gitignored), and that installer writes the hash to `C:\ProgramData\ParentalControl\master.hash` on the PC (SYSTEM and Administrators only). The code itself is never on the PC
+- **GitHub releases have no master code.** A PC installed from a GitHub release has none. A PC that already has one keeps it when it updates from GitHub, because releases leave `master.hash` alone
+- Uninstalling removes it with the rest of `C:\ProgramData\ParentalControl`
+- Use a long code (12+ characters, mixed)
 
 ### Clock Protection
 The service keeps its own clock, so changing the PC's clock or time zone can't end a lockout early or start a fresh day:
@@ -364,13 +364,12 @@ The certificate is self-signed, RSA 4096, valid until **December 10, 2126**. A P
 
 ### Releasing
 
-GitHub Actions builds, signs and publishes a release when a `v*` tag is pushed. It needs three repository secrets (**Settings â†’ Secrets and variables â†’ Actions**):
+GitHub Actions builds, signs and publishes a release when a `v*` tag is pushed. It needs two repository secrets (**Settings â†’ Secrets and variables â†’ Actions**):
 
 | Secret | Contents |
 |---|---|
 | `SIGNING_PFX_BASE64` | `installer/AFPDevs-codesign.pfx`, base64-encoded |
 | `SIGNING_PFX_PASSWORD` | The PFX password |
-| `PC_MASTER_CODE_HASH` | Output of `.\build.ps1 -MasterCodeHashOnly` (a hash; the code itself is never stored on GitHub) |
 
 The version comes from the tag (`v1.5.0` â†’ 1.5.0). Local builds use the latest tag unless `-Version` is given.
 
@@ -430,6 +429,7 @@ The Admin UI and the Service both read/write the same SQLite database at `C:\Pro
 | `C:\Program Files\ParentalControl\service\` | Service binaries |
 | `C:\ProgramData\ParentalControl\data.db` | SQLite database |
 | `C:\ProgramData\ParentalControl\admin.hash` | Admin password hash |
+| `C:\ProgramData\ParentalControl\master.hash` | Master code hash (only on PCs installed with a master code build) |
 | `C:\ProgramData\ParentalControl\clock.json` | Saved time zone, the service's date, last trusted time, and today's clock-change locks |
 | `C:\ProgramData\ParentalControl\countdowns.json` | Today's popup countdown per user (so signing out doesn't reset it) |
 | `C:\ProgramData\ParentalControl\logs\` | Rolling log files (30-day retention) |

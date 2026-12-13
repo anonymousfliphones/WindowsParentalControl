@@ -43,3 +43,4 @@ installer/AFPDevs-codesign.pfx
 installer/master-code.local
 installer/*.pfx
 installer/*-2036.cer
+installer/master.hash.local

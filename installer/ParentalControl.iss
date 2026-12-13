@@ -49,6 +49,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Source: "{#PublishRoot}\x64\service\*"; DestDir: "{app}\service"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: Is64BitInstallMode
 Source: "{#PublishRoot}\x86\service\*"; DestDir: "{app}\service"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not Is64BitInstallMode
 
+; Master code: only in installers built with one (build.ps1 passes /DMasterCodeHashFile). GitHub releases
+; don't have it and leave an existing master.hash alone, so updating a PC keeps its master code.
+#ifdef MasterCodeHashFile
+Source: "{#MasterCodeHashFile}"; DestDir: "{commonappdata}\ParentalControl"; DestName: "master.hash"; Flags: ignoreversion
+#endif
+
 ; Admin app files
 Source: "{#PublishRoot}\x64\admin\*"; DestDir: "{app}\admin"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: Is64BitInstallMode
 Source: "{#PublishRoot}\x86\admin\*"; DestDir: "{app}\admin"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not Is64BitInstallMode
@@ -122,6 +128,18 @@ begin
     RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ParentalControl.Admin.exe /IM ParentalControl.Prompt.exe');
 end;
 
+// The data folder (database, password hash, master code hash): SYSTEM and Administrators only.
+// The service creates it that way; setup may create it first (master.hash), so it's set here too.
+procedure ProtectDataFolder();
+var
+    Dir: String;
+begin
+    Dir := ExpandConstant('{commonappdata}\ParentalControl');
+    ForceDirectories(Dir);
+    RunHidden(ExpandConstant('{sys}\icacls.exe'),
+        '"' + Dir + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F');
+end;
+
 procedure SetFailureActions();
 begin
     // Restart on failure (10s, 30s, 60s)
@@ -187,7 +205,8 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
     if CurStep = ssInstall then
     begin
-        // Before files are copied: close our windows and stop the service so no file is locked.
+        // Before files are copied: protect the data folder, close our windows and stop the service.
+        ProtectDataFolder();
         CloseOurPrograms();
         if ServiceExists() then
         begin

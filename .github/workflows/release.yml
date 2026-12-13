@@ -22,7 +22,7 @@ jobs:
           dotnet-version: "8.0.x"
 
       # Installed PCs only accept updates signed with the AFPDevs certificate, so the release is
-      # signed here. The master code is compiled in from a hash only (the code itself isn't stored on GitHub).
+      # signed here. Releases have no master code (only locally built installers add one).
       - name: Write signing certificate
         shell: pwsh
         env:
@@ -35,7 +35,6 @@ jobs:
         shell: pwsh
         env:
           PC_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
-          PC_MASTER_CODE_HASH: ${{ secrets.PC_MASTER_CODE_HASH }}
         run: .\build.ps1 -Version "${{ github.ref_name }}" -RequireSigning
 
       - name: Remove signing certificate
