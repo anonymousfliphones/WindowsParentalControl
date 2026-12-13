@@ -30,6 +30,8 @@ UninstallDisplayIcon={app}\admin\{#MyAppExeName}
 SetupIconFile=..\icon.ico
 CloseApplications=force
 LicenseFile=license.txt
+; Shortcuts go only to the admin who runs the installer (see [Icons]); that's intended.
+UsedUserAreasWarning=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -41,11 +43,19 @@ Source: "..\publish\service\*"; DestDir: "{app}\service"; Flags: ignoreversion r
 ; Admin app files
 Source: "..\publish\admin\*"; DestDir: "{app}\admin"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; Earlier versions put shortcuts on the all-users desktop and Start menu, so kids' accounts showed them.
+Type: files; Name: "{commondesktop}\{#MyAppName}.lnk"
+Type: files; Name: "{commonprograms}\{#MyAppName}\{#MyAppName}.lnk"
+Type: dirifempty; Name: "{commonprograms}\{#MyAppName}"
+
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
-    IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"
-Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
-    IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"
+; Shortcuts only for the admin running the installer, not for every account, so kids don't see the app.
+; Silent installs (auto-updates run as SYSTEM) create none.
+Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
+    IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"; Check: not WizardSilent
+Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
+    IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"; Check: not WizardSilent
 
 [Registry]
 ; Start the service in Safe Mode too. There it only restarts the PC if a restricted user signs in.

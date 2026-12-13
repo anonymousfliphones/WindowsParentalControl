@@ -377,7 +377,7 @@ Run `ParentalControlSetup.exe` as administrator. The installer will:
 2. Install files to `C:\Program Files\ParentalControl\`
 3. Register and start the `ParentalControl.Service` Windows Service (auto-start, runs as LocalSystem)
 4. Configure automatic service restart on failure (10s, 30s, 60s intervals)
-5. Create Start Menu and Desktop shortcuts for the Admin UI
+5. Create Start Menu and Desktop shortcuts for the Admin UI **for the admin running the installer only**, so kids' accounts don't show the app (shortcuts from older versions on the all-users desktop/Start menu are removed)
 6. Open the Admin UI, which asks you to create the admin password
 
 ### Uninstalling
