@@ -1,8 +1,16 @@
 ; ParentalControl Inno Setup Installer
-; Requires Inno Setup 6.2+ (https://jrsoftware.org/isdownload.php)
+; Requires Inno Setup 6.3+ (https://jrsoftware.org/isdownload.php)
 
 #define MyAppName      "Parental Control"
-#define MyAppVersion   "1.0.0"
+; build.ps1 passes /DPublishRoot=<publish>, which holds the x64 and x86 builds.
+#ifndef PublishRoot
+  #define PublishRoot "..\publish"
+#endif
+
+; build.ps1 passes /DMyAppVersion=<version>.
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "ParentalControl"
 #define MyAppExeName   "ParentalControl.Admin.exe"
 #define ServiceExeName "ParentalControl.Service.exe"
@@ -18,32 +26,46 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 OutputDir=Output
-OutputBaseFilename=ParentalControlSetup
 Compression=lzma2
 SolidCompression=yes
-ArchitecturesAllowed=x64compatible
+; Universal: runs on any Windows (64-bit, 32-bit, ARM64). Where x64 programs run (64-bit Windows,
+; ARM64 Windows 11) it installs in 64-bit mode with the x64 build; elsewhere (32-bit Windows,
+; ARM64 Windows 10) with the x86 build. See [Files].
 ArchitecturesInstallIn64BitMode=x64compatible
+OutputBaseFilename=ParentalControlSetup
 UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\admin\{#MyAppExeName}
 SetupIconFile=..\icon.ico
 CloseApplications=force
 LicenseFile=license.txt
+; Shortcuts go only to the admin who runs the installer (see [Icons]); that's intended.
+UsedUserAreasWarning=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 ; Service files
-Source: "..\publish\service\*"; DestDir: "{app}\service"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishRoot}\x64\service\*"; DestDir: "{app}\service"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: Is64BitInstallMode
+Source: "{#PublishRoot}\x86\service\*"; DestDir: "{app}\service"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not Is64BitInstallMode
 
 ; Admin app files
-Source: "..\publish\admin\*"; DestDir: "{app}\admin"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishRoot}\x64\admin\*"; DestDir: "{app}\admin"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: Is64BitInstallMode
+Source: "{#PublishRoot}\x86\admin\*"; DestDir: "{app}\admin"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not Is64BitInstallMode
+
+[InstallDelete]
+; Earlier versions put shortcuts on the all-users desktop and Start menu, so kids' accounts showed them.
+Type: files; Name: "{commondesktop}\{#MyAppName}.lnk"
+Type: files; Name: "{commonprograms}\{#MyAppName}\{#MyAppName}.lnk"
+Type: dirifempty; Name: "{commonprograms}\{#MyAppName}"
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
-    IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"
-Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
-    IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"
+; Shortcuts only for the admin running the installer, not for every account, so kids don't see the app.
+; Silent installs (auto-updates run as SYSTEM) create none.
+Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
+    IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"; Check: not WizardSilent
+Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\admin\{#MyAppExeName}"; \
+    IconFilename: "{app}\admin\{#MyAppExeName}"; Comment: "Launch Parental Control Admin"; Check: not WizardSilent
 
 [Registry]
 ; Start the service in Safe Mode too. There it only restarts the PC if a restricted user signs in.

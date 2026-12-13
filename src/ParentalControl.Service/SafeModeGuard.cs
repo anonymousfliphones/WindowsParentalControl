@@ -81,7 +81,12 @@ public sealed class SafeModeGuard : BackgroundService
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), args)
+            // A 32-bit service on 64-bit Windows (ARM64 Windows 10) must use Sysnative to reach the real
+            // System32, where bcdedit.exe lives.
+            var systemDir = Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Sysnative")
+                : Environment.SystemDirectory;
+            using var p = Process.Start(new ProcessStartInfo(Path.Combine(systemDir, exe), args)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,

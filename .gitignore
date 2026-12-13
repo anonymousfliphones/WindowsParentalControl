@@ -41,3 +41,5 @@ installer/AFPDevs-codesign.pfx
 
 # Master code (plain text, read only by build.ps1; only a hash is compiled in)
 installer/master-code.local
+installer/*.pfx
+installer/*-2036.cer
